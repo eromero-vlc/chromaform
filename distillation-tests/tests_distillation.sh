@@ -258,6 +258,7 @@ spatial_size="$(echo $dims | awk '{print $1, $2, $3}')"
 do_phasings="nop yes"
 [ $redstar_version -ge 14 ] && do_phasings="nop yes mix"
 [ "z$t_source" == z ] && t_source="$((t_size - 1))"
+check_against_harom="$check_eigs_against_laplace_eigs"
 
 # Set env for chroma to perform better
 export SB_NUM_GPUS_ON_NODE=1
@@ -565,14 +566,12 @@ if [ $do_mesons == yes ]; then
         </mom_list>
         <num_vecs>$num_vecs</num_vecs>
     $(
-                    if [ $format != old ]; then
-                        if [ $phasing == yes ]; then
-                            echo "<phase>$phase</phase>"
-                        elif [ $phasing == mix ]; then
-                            [ $part == a ] && echo "<quarkPhase>$phase</quarkPhase><aQuarkPhase>0 0 0</aQuarkPhase>"
-                            [ $part == b ] && echo "<quarkPhase>0 0 0</quarkPhase><aQuarkPhase>$neg_phase</aQuarkPhase>"
-                        fi
-                    fi
+                if [ $phasing == yes ]; then
+                    echo "<phase>$phase</phase>"
+                elif [ $phasing == mix ]; then
+                    [ $part == a ] && echo "<quarkPhase>$phase</quarkPhase><aQuarkPhase>0 0 0</aQuarkPhase>"
+                    [ $part == b ] && echo "<quarkPhase>0 0 0</quarkPhase><aQuarkPhase>$neg_phase</aQuarkPhase>"
+                fi
                 )
         <displacement_length>1</displacement_length>
         <decay_dir>3</decay_dir>
@@ -611,7 +610,7 @@ if [ $do_mesons == yes ]; then
         $smearing
       </Param>
 "
-                cat <<EOF >meson-${phasing}-$part.xml
+                cat <<EOF >meson-${phasing}-${format}-${part}.xml
 <chroma>
 <Param>
   <InlineMeasurements>
@@ -632,7 +631,7 @@ $cnfparam
 </chroma>
 EOF
                 rm -f meson-${phasing}-${format}-${part}.sdb
-                run "Computing mesons with chroma with phasing=${phasing} and format=${format}" $MPIRUN $chroma -i meson-${phasing}-${part}.xml $extra
+                run "Computing mesons with chroma with phasing=${phasing} and format=${format}" $MPIRUN $chroma -i meson-${phasing}-${format}-${part}.xml $extra
                 [ $format == new -a $phasing == nop ] && run "Comparing mesons created by chroma" $dbutil meson-${phasing}-old-a.sdb compare meson-${phasing}-new-a.sdb -tol 1e-3 3e-6
                 [ $format == new -a $phasing == yes ] && run "Comparing mesons created by chroma" $dbutil meson-${phasing}-old-a.sdb@phase=${phase// /_} compare meson-${phasing}-new-a.sdb -tol 1e-3 3e-6
 
@@ -662,7 +661,7 @@ EOF
 EOF
                     [ ! -f meson-${phasing}0.sdb ] && run "Computing mesons with harom with no phasing" $harom -i meson-${phasing}0.xml
                     [ $phasing != yes ] && run "Comparing mesons created by chroma and harom" $dbutil meson-${phasing}0.sdb compare meson-${phasing}-${format}-a.sdb -tol 1e-3 3e-6
-                    [ $phasing == yes ] && run "Comparing mesons created by chroma and harom" $dbutil meson-${phasing}0.sdb@phase=${neg_phase// /_} compare meson-${phasing}-${format}-a.sdb -tol 1e-3 3e-6
+                    [ $phasing == yes ] && run "Comparing mesons created by chroma and harom" $dbutil meson-${phasing}0.sdb@phase=${phase// /_} compare meson-${phasing}-${format}-a.sdb -tol 1e-3 3e-6
                 elif [ $phasing == yes ]; then
                     cp meson-${phasing}-old-a.sdb meson-${phasing}0.sdb
                 fi
@@ -835,7 +834,7 @@ EOF
 EOF
                     [ ! -f ${baryon}0.sdb ] && run "Computing baryons with harom" $harom -i ${baryon}0.xml
                     [ $format == old -o $phasing != yes ] && run "Comparing baryons created by chroma and harom" $dbutil ${baryon}0.sdb compare ${baryon}.sdb* -tol 1e-3 1e-6
-                    [ $format != old -a $phasing == yes ] && run "Comparing baryons created by chroma and harom" $dbutil ${baryon}0.sdb@phase=${neg_phase// /_} compare ${baryon}.sdb* -tol 1e-3 1e-6
+                    [ $format != old -a $phasing == yes ] && run "Comparing baryons created by chroma and harom" $dbutil ${baryon}0.sdb@phase=${phase// /_} compare ${baryon}.sdb* -tol 1e-3 1e-6
                 fi
             done # disp_orientation
         done     # phasing
