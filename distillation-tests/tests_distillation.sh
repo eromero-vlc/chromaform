@@ -204,7 +204,7 @@ redstar_needed=nop
 [ "z$adat" != z -a "z$dbutil" == z ] && dbutil="$adat/bin/dbutil"
 [ "z$chromaform" != z -a "z$storage_details" == z ] && storage_details="$chromaform/src/superbblas/tests/storage_details"
 if [ "z$storage_details" != z ] && [ ! -f $storage_details -a -d $(dirname $storage_details) ]; then
-    make - C $(dirname $storage_details) storage_details
+    make -C $(dirname $storage_details) storage_details
 fi
 if [ "z$chromaform" != z -a "z$chroma" == z ]; then
     case $arch in
