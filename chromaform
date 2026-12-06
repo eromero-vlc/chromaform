@@ -691,6 +691,27 @@ END { if (changed != 3 || skipping || pending) exit 1 }
 	rm -f "$prepared"
 }
 
+# Mark the covariant 4D linOp declaration as an explicit override.
+prepare_chroma_overrides() {
+	local file="$1/lib/unprec_wilstype_fermact_w.h" prepared
+	prepared="$(mktemp "${file}.XXXXXX")" || return 1
+	if ! awk '
+/^[ \t]*virtual[ \t]+UnprecLinearOperator<T,P,Q>\*[ \t]+linOp\(Handle< FermState<T,P,Q> > state\)[ \t]+const[ \t]+(override[ \t]+)?=[ \t]*0;[ \t]*$/ {
+    sub(/const[ \t]+(override[ \t]+)?=[ \t]*0;/, "const override = 0;")
+    matched++
+}
+{ print }
+END { if (matched != 1) exit 1 }
+' "$file" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	if ! cmp -s "$file" "$prepared"; then
+		cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	fi
+	rm -f "$prepared"
+}
+
 # Add extra flags
 
 if [ x${use_std}x == xx ]; then
@@ -2922,6 +2943,7 @@ if [ x${chroma}x != xx ]; then
 	info "Doing ${chroma} chroma; source=$sdir build=$bdir install=$idir"
 	if [ $use_devel_datalib_reorg == yes -a $do_cleaning == nop ]; then
 		run guard_chroma_mpi_defines "$sdir"
+		run prepare_chroma_overrides "$sdir"
 	fi
 	if [ $do_cleaning == yes ]; then
 		[ ${chroma} == clean ] && rm -rf $sdir $bdir $idir
