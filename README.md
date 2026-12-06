@@ -142,9 +142,13 @@ To build serial ADAT and datalib alone:
 
 ### macOS: serial Redstar with Accelerate
 
-Use Apple's system Accelerate framework instead of OpenBLAS:
+Pull the latest changes from your fork and use Apple's system Accelerate framework
+instead of OpenBLAS. Adjust `chromaform` if your checkout has a different name:
 
 ```bash
+cd chromaform
+git pull --ff-only origin main
+
 ./chromaform --devel-datalib-reorg --mpi=no --blas=accelerate \
   redstar CC=clang CXX=clang++
 ```
@@ -152,7 +156,8 @@ Use Apple's system Accelerate framework instead of OpenBLAS:
 Use Apple Clang with C++20 support and an installed OpenMP runtime (`libomp`).
 Chromaform detects libomp in the usual Homebrew locations. Accelerate supplies
 BLAS/LAPACK, not OpenMP. This backend supports serial CPU builds on macOS only;
-MPI and CUDA/HIP configurations are rejected.
+MPI and CUDA/HIP configurations are rejected. No `FC` setting is needed for
+Accelerate itself.
 
 The option adds `-framework Accelerate` to the linker flags, selects Tensor's
 `veclib` backend and Hadron's `--enable-macos-blas` mode, and enables SuperbBLAS's
@@ -185,14 +190,20 @@ Verify that the MPI wrappers use the intended GCC/G++ toolchain and that
 `gcc`, `g++`, and `gfortran` on your PATH belong to that same toolchain. The module
 name alone does not establish which compiler version is selected.
 
-Build MPI Chroma with explicit compiler settings:
+Pull the latest changes from your fork, load Open MPI, and build MPI Chroma with
+OpenBLAS and explicit compiler settings. Adjust the checkout directory as needed:
 
 ```bash
+cd chromaform
+git pull --ff-only origin main
+module load mpi/openmpi-x86_64
+
 ./chromaform --devel-datalib-reorg --mpi=yes --blas=openblas \
   chroma CC=mpicc CXX=mpicxx FC=gfortran
 ```
 
-Build the serial Redstar chain with the corresponding ordinary compilers:
+For an optional serial Redstar build at JLab with OpenBLAS, use the corresponding
+ordinary compilers (the macOS Accelerate command is above):
 
 ```bash
 ./chromaform --devel-datalib-reorg --mpi=no --blas=openblas \
