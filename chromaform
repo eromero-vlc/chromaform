@@ -639,6 +639,58 @@ END { if (changed != 1) exit 1 }
 	rm -f "$prepared"
 }
 
+# Remove fixed diagnostic formatting buffers; preserve full messages and return counts.
+prepare_qdp_diagnostics() {
+	local file="$1/lib/qdp_util.cc" prepared
+	prepared="$(mktemp "${file}.XXXXXX")" || return 1
+	if ! awk '
+function body(name, stream, label, fatal) {
+    stream = (name == "QDP_info" ? "stdout" : "stderr")
+    label = (name == "QDP_info" ? "info" : name == "QDP_error" ? "error" : "fatal error")
+    fatal = (name == "QDP_error_exit")
+    print "{"
+    print "  // chromaform: stream diagnostics without fixed-size message buffers."
+    print "  char hostname[256] = {};"
+    print "  if (gethostname(hostname, sizeof(hostname) - 1) != 0)"
+    print "    std::snprintf(hostname, sizeof(hostname), \"unknown\");"
+    print "  hostname[sizeof(hostname) - 1] = '\''\\0'\'';"
+    print "  const int rank = Layout::nodeNumber();"
+    print "  const int size = Layout::numNodes();"
+    print "  FILE* const stream = " stream ";"
+    print "  flockfile(stream);"
+    print "  const int prefix_status = std::fprintf(stream, \"QDP m%d,n%d@%s " label ":  \", rank, size, hostname);"
+    print "  va_list argp;"
+    print "  va_start(argp, format);"
+    print "  const int status = std::vfprintf(stream, format, argp);"
+    print "  va_end(argp);"
+    print "  const int newline_status = std::fputc('\''\\n'\'', stream);"
+    print "  funlockfile(stream);"
+    if (fatal) {
+        print "  (void)prefix_status; (void)status; (void)newline_status;"
+        print "  QDP_abort(1);  // Abort knows how to shutdown the machine"
+    } else {
+        print "  return prefix_status < 0 || newline_status == EOF ? -1 : status;"
+    }
+    print "}"
+}
+/^#include <cstdarg>/ { print; print "#include <cstdio>"; next }
+/^#include <cstdio>/ { next }
+/^QDP_(info|error|error_exit) \(const char\* format, \.\.\.\)/ { name=$1; pending=1; print; next }
+pending && /^\{/ { body(name); pending=0; skipping=1; changed++; next }
+skipping && /^\}/ { skipping=0; next }
+skipping { next }
+{ print }
+END { if (changed != 3 || skipping || pending) exit 1 }
+' "$file" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	if ! cmp -s "$file" "$prepared"; then
+		cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	fi
+	rm -f "$prepared"
+}
+
 # Add extra flags
 
 if [ x${use_std}x == xx ]; then
@@ -2304,6 +2356,9 @@ if [ x${qdp}x != xx ]; then
 	qdp_prec="double"
 	[ ${use_float} == yes ] && qdp_prec="single"
 	sdir="${srcdir}/${qdp_src}"
+	if [ "$use_devel_datalib_reorg" == yes -a "$do_cleaning" == nop ]; then
+		run prepare_qdp_diagnostics "$sdir"
+	fi
 	if [ $do_cleaning == nop -a $use_arch == cuda -a $use_qdpjit == yes ]; then
 		run rm -rf ${tmp}/h
 		run mkdir -p ${tmp}/h
