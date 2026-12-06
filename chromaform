@@ -533,7 +533,7 @@ use_serial_compilers() {
 # Keep this in chromaform so fresh source checkouts receive the same fix.
 guard_chroma_mpi_defines() {
 	local root="$1" relative file prepared
-	for relative in lib/meas/inline/hadron/inline_corr_superb_w.cc lib/util/ferm/superb_contractions.h; do
+	for relative in lib/chromabase.h lib/meas/inline/hadron/inline_corr_superb_w.cc lib/util/ferm/superb_contractions.h; do
 		file="$root/$relative"
 		prepared="$(mktemp "${file}.XXXXXX")" || return 1
 		if ! awk '
