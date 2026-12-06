@@ -231,6 +231,32 @@ build/install paths so cached OpenBLAS flags are not imported. Both the QDP++
 unchanged. This configuration requires QDP++; `--qdpjit=yes` is not supported
 with the reorganization branch.
 
+#### Optional MetalClover solvers
+
+To enable MetalClover in the MPI Accelerate build, point `--with-metal` at an
+existing MetalClover installation (not its source or build directory):
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=yes --blas=accelerate \
+  --autoflags=yes --with-metal=/absolute/path/to/metalclover/install \
+  chroma CC=mpicc CXX=mpicxx
+```
+
+The prefix must provide `include/metalclover/metalclover.h` and
+`lib/libmetalclover` with the platform library extension. Chroma's configure
+checks require MetalClover ABI version 1 and batch API version 1 or newer.
+Chromaform forwards the prefix to Chroma's `--with-metal=DIR` option and uses a
+separate Chroma build/install name for each Metal prefix, avoiding reuse of a
+Chroma installation without Metal support. If the library changes in place,
+use `--install chroma` to rebuild Chroma against it.
+
+MetalClover requires macOS, CPU QDP++ with double precision, four dimensions,
+three colors, and four spins. Do not use `--float` or `--qdpjit=yes`.
+Chromaform requires `--devel-datalib-reorg` and a Chroma target for this option;
+it does not build MetalClover itself. Chroma keeps MPI and `CORR_SUPERB`, datalib
+keeps its serial compiler and installation, and ADAT is not built. Enabling the
+solver at build time also requires selecting a Metal solver in the runtime XML.
+
 ### JLab 24s: GNU compilers and Open MPI
 
 Use one consistent GNU toolchain (GCC, G++, and GFortran) and a matching Open MPI

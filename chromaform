@@ -105,6 +105,11 @@ Some packages have special optional features.
    including MPI Chroma and serial Redstar. Datalib remains serial. Tensor uses
    veclib and Hadron uses macos-blas; CUDA/HIP configurations are not supported.
 
+--with-metal=DIR
+   Enable Chroma's MetalClover solvers using an existing installation in DIR.
+   Requires macOS, CPU QDP++ in double precision, and --devel-datalib-reorg.
+   Datalib remains serial; MetalClover itself is not built by chromaform.
+
 --gmp=[build|system]
    Use the qmp in the system if 'system' is given; otherwise, it
    downloads a recent version. By default, it detects if they have pkg-config
@@ -191,6 +196,7 @@ use_llvm=""
 use_thrust=""
 use_blas=""
 blas_suffix=""
+metal_home=""
 use_gmp=""
 use_libxml2=""
 use_libfuse3=""
@@ -306,6 +312,9 @@ for (( i=1 ; i<=n ; ++i )); do
 	--blas=atlas-system) use_blas="atlas-system";;
 	--blas=mkl) use_blas="mkl-system";;
 	--blas=accelerate) use_blas="accelerate";;
+	--with-metal=*)
+		metal_home="${arg#--with-metal=}"
+		[ -n "$metal_home" ] || { echo '--with-metal requires an installation directory' >&2; exit 1; };;
 	--openmp=no) use_openmp="nop";;
 	--openmp=yes) use_openmp="yes";;
 	--mpi=no) use_mpi="nop";;
@@ -447,6 +456,18 @@ if [ x$use_qdpjit == x ] ; then
 	use_qdpjit=nop
 	[ $use_arch != cpu ] && use_qdpjit=yes
 fi
+
+validate_metal_backend() {
+	[ -n "$metal_home" ] || return 0
+	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ] ||
+	   [ "$use_devel_datalib_reorg" != yes ] || [ "$use_qdpjit" == yes ] ||
+	   [ "$use_float" == yes ] || [ -z "$chroma" ]; then
+		echo '--with-metal requires macOS CPU Chroma, --devel-datalib-reorg, and double-precision QDP++ (no --float or --qdpjit=yes)' >&2
+		return 1
+	fi
+	metal_home="$(cd "$metal_home" && pwd -P)" || return 1
+}
+validate_metal_backend || exit $?
 
 # Resolve the wrapper's actual compiler, without importing MPI include/link flags.
 # Open MPI uses --showme:command; MPICH and Intel MPI use -show.
@@ -2763,6 +2784,8 @@ if [ x${chroma}x != xx ]; then
 	[ x${datalib}x != xx ] && chroma_install+="-${datalib_install}"
 	[ x${redstardl}x != xx ] && chroma_install+="-${redstardl_install}"
 	[ x${redstardl}x == xx -a x${superbblas}x != xx ] && chroma_install+="-${superbblas_install}"
+	# Isolate Metal builds, including installations using different Metal prefixes.
+	[ -n "$metal_home" ] && chroma_install+="-metal-$(printf '%s' "$metal_home" | cksum | awk '{print $1}')"
 	sdir="${srcdir}/${chroma_src}"
 	bdir="${builddir}/${chroma_install}"
 	idir="${installdir}/${chroma_install}"
@@ -2796,13 +2819,15 @@ if [ x${chroma}x != xx ]; then
 			[ x${superbblas}x != xx ] && chroma_extra+=" --with-superbblas=${installdir}/${superbblas_install}"
 			[ x${datalib}x != xx ] && chroma_extra+=" --with-datalib=${installdir}/${datalib_install}"
 			[ x${redstardl}x != xx ] && chroma_extra+=" --with-redstar-datalib=${installdir}/${redstardl_install}"
+			chroma_metal_args=()
+			[ -n "$metal_home" ] && chroma_metal_args+=("--with-metal=$metal_home")
 			run ${sdir}/configure \
 				--prefix=${idir} \
 				--with-qdp=${installdir}/${qdp_install} \
 				--with-qmp=${installdir}/${qmp_install} \
 			        --enable-static-packed-gauge \
 			        --enable-fused-clover-deriv-loops \
-				$chroma_extra
+				$chroma_extra "${chroma_metal_args[@]}"
 		else
 			chroma_extra=""
 			[ $use_arch != cpu -a $use_mg == yes ] && chroma_extra="\
