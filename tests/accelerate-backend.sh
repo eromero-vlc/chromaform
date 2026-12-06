@@ -23,12 +23,17 @@ configure_accelerate_backend
 configure_accelerate_backend
 [ "$LDFLAGS" = '-L/keep -framework Accelerate' ]
 [ "$CXXFLAGS" = '-O2 -std=c++20 -DSUPERBBLAS_USE_CBLAS' ]
-for scenario in linux mpi cuda openblas; do
+reset_backend
+use_mpi=yes CC=mpicc CXX=mpicxx
+configure_accelerate_backend
+[ "$CC" = mpicc ] && [ "$CXX" = mpicxx ]
+[ "$blas_suffix" = -accelerate ]
+for scenario in linux cuda hip openblas; do
     reset_backend
     case "$scenario" in
         linux) test_host=Linux;;
-        mpi) use_mpi=yes;;
         cuda) use_arch=cuda;;
+        hip) use_arch=hip;;
         openblas) openblas=update;;
     esac
     if configure_accelerate_backend > "$test_dir/rejected.log" 2>&1; then
@@ -96,3 +101,57 @@ source "$test_dir/tensor.sh"
 source "$test_dir/install-tensor.sh"
 [ "$tensor_install" = tensor ]
 printf 'Accelerate platform checks, linker flags, backend routing, dependency closure, and install isolation passed; no builds run\n'
+
+# MPI consumers get backend-specific caches; datalib keeps its serial cache.
+use_mpi=yes use_qdpjit=nop quda='' use_arch=cpu
+for package in qmp primme; do
+    awk -v name="$package" '
+        $0 ~ "^[\t]" name "_install=" { selected=1 }
+        selected && /^[\t]sdir=/ { exit }
+        selected { print }
+    ' "$script" > "$test_dir/install-$package.sh"
+done
+awk '/^\t\tqdp_install=/ { selected=1 }
+selected && /^\t\tbdir=/ { exit }
+selected { print }' "$script" > "$test_dir/qdp-loop.sh"
+awk '/^\tqdp_install=".*-nd4"/ { selected=1 }
+selected && /^\tif \[ \$use_qdpjit == yes/ { exit }
+selected { print }' "$script" > "$test_dir/qdp-aliases.sh"
+qdp_src=qdpxx-devel-datalib-reorg qdp_prec=double
+for blas_suffix in '' -accelerate; do
+    source "$test_dir/install-qmp.sh"
+    source "$test_dir/install-primme.sh"
+    [ "$qmp_install" = "qmp-mpi${blas_suffix}" ]
+    [ "$primme_install" = "primme-cpu${blas_suffix}" ]
+    for use_qdp_cmake in nop yes; do
+        for qdp_nd in 3 4; do
+            source "$test_dir/qdp-loop.sh"
+            loop_install=$qdp_install
+            source "$test_dir/qdp-aliases.sh"
+            if [ "$qdp_nd" = 3 ]; then
+                [ "$loop_install" = "$qdp3d_install" ]
+            else
+                [ "$loop_install" = "$qdp_install" ]
+            fi
+            case "$loop_install" in *"nd${qdp_nd}"*"$blas_suffix") ;; *) exit 1;; esac
+        done
+    done
+done
+blas_suffix=-accelerate
+source "$test_dir/install-superbblas.sh"
+source "$test_dir/install-datalib.sh"
+[ "$superbblas_install" = superbblas-cpu-mpi-accelerate ]
+[ "$datalib_install" = datalib-devel-datalib-reorg-serial-accelerate ]
+
+# Evaluate Chroma's actual dependency closure without installing anything.
+awk '/^# Process dependencies/ { selected=1; next }
+selected && /^# QDP-JIT has/ { exit }
+selected { print }' "$script" > "$test_dir/chroma-dependencies.sh"
+chroma=update use_mg=nop use_gmp=gmp-system
+qdp='' qmp='' quda='' cpm='' mugiq='' mgproto='' qphix='' primme=''
+superbblas='' redstardl='' datalib='' adat='' colorvec='' redstar=''
+hadron='' tensor='' analysis='' hdf5='' gsl='' laplace_eigs='' harom='' gcc='' eigen=''
+source "$test_dir/chroma-dependencies.sh" || :
+[ "$qdp:$qmp:$primme:$superbblas:$datalib" = update:update:update:update:update ]
+[ "$adat$colorvec$redstar$hadron$tensor" = '' ]
+printf 'MPI Accelerate cache names and standalone Chroma dependencies passed; no builds run\n'

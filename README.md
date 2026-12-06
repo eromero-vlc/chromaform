@@ -152,9 +152,9 @@ git pull --ff-only origin main
 
 Use Apple Clang with C++20 support and an installed OpenMP runtime (`libomp`).
 Chromaform detects libomp in the usual Homebrew locations. Accelerate supplies
-BLAS/LAPACK, not OpenMP. This backend supports serial CPU builds on macOS only;
-MPI and CUDA/HIP configurations are rejected. No `FC` setting is needed for
-Accelerate itself.
+BLAS/LAPACK, not OpenMP. This backend supports CPU builds on macOS, including
+serial Redstar and MPI Chroma. CUDA/HIP configurations are rejected. No `FC`
+setting is needed for Accelerate itself.
 
 Install libomp with Homebrew and verify its headers and runtime library:
 
@@ -197,6 +197,39 @@ use separate build/install names ending in or containing `-accelerate`, includin
 the shared serial datalib, so an existing OpenBLAS installation is not reused.
 The serial Redstar chain still uses `rge/devel-datalib-reorg` for datalib, ADAT,
 Colorvec, and Redstar.
+
+### macOS: MPI Chroma with Accelerate
+
+Use an Open MPI installation whose C/C++ wrappers select compatible Apple Clang
+compilers and the same libomp runtime as the serial packages. For a standard
+Homebrew setup, install Open MPI and libomp and check the wrappers:
+
+```bash
+brew install open-mpi libomp
+command -v mpicc mpicxx
+mpicc --showme:command
+mpicxx --showme:command
+mpicxx --version
+```
+
+From your updated checkout, build CPU Chroma with MPI and Accelerate:
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=yes --blas=accelerate \
+  --autoflags=yes chroma CC=mpicc CXX=mpicxx
+```
+
+This enables `CORR_SUPERB`, uses QDP++ in `parscalar` mode and QMP with MPI, and
+selects MPI SuperbBLAS with the Accelerate CBLAS interface. Chroma does not build
+ADAT. Datalib still uses the underlying non-MPI compiler and shares the serial
+Accelerate installation with the Redstar chain. Keep `--openmp` unset to allow
+automatic libomp detection through the Apple Clang wrappers.
+
+Accelerate builds use separate QMP, QDP++, PRIMME, SuperbBLAS, and Chroma
+build/install paths so cached OpenBLAS flags are not imported. Both the QDP++
+3D and 4D variants carry the backend suffix. The existing OpenBLAS paths remain
+unchanged. This configuration requires QDP++; `--qdpjit=yes` is not supported
+with the reorganization branch.
 
 ### JLab 24s: GNU compilers and Open MPI
 
@@ -272,8 +305,9 @@ compiler and library environment available when running the installed programs.
    and LIBS suggesting the use of MKL, OpenBLAS, and ATLAS, and use that. Otherwise, it
    uses MKL if MKLROOT is set, or OpenBLAS or ATLAS if they have pkg-config sets
    available.
-   Use `accelerate` for Apple's system BLAS/LAPACK framework in serial CPU builds
-   on macOS (`--mpi=no`), as shown above.
+   Use `accelerate` for Apple's system BLAS/LAPACK framework in CPU builds on
+   macOS, including serial Redstar (`--mpi=no`) and MPI Chroma (`--mpi=yes`),
+   as shown above. Datalib remains serial in both cases.
 
 * `--gmp=[build|system]`:
    Use the qmp in the system if 'system' is given; otherwise, it

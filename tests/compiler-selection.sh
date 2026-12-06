@@ -41,7 +41,7 @@ if underlying_compiler "$test_dir/mpi-launcher" '' > /dev/null 2>&1; then
   echo 'Compiler launcher must require an explicit override' >&2; exit 1
 fi
 CC="$test_dir/mpi-openmpi" CXX="$test_dir/mpi-mpich"
-CXXFLAGS='-O2 -std=c++20 -DSUPERBBLAS_USE_MPI=1 -DSUPERBBLAS_USE_MPIIO -DSUPERBBLAS_USE_ANARCHOFS=1 -DKEEP=1'
+CXXFLAGS='-O2 -std=c++20 -DSUPERBBLAS_USE_CBLAS -DSUPERBBLAS_USE_MPI=1 -DSUPERBBLAS_USE_MPIIO -DSUPERBBLAS_USE_ANARCHOFS=1 -DKEEP=1'
 CFLAGS='-DSUPERBBLAS_USE_MPI -DKEEP_C=1'
 CPPFLAGS='-DSUPERBBLAS_USE_MPIIO=1 -DKEEP_CPP=1'
 (
@@ -49,6 +49,7 @@ CPPFLAGS='-DSUPERBBLAS_USE_MPIIO=1 -DKEEP_CPP=1'
   [ "$CC" = "$plain_cxx" ] && [ "$CXX" = "$plain_cxx" ]
   case "$CXXFLAGS $CFLAGS $CPPFLAGS" in *SUPERBBLAS_USE_MPI*|*SUPERBBLAS_USE_ANARCHOFS*|*-lmpi*) exit 1;; esac
   case "$CXXFLAGS" in *'-std=c++20'*'-DKEEP=1'*) ;; *) exit 1;; esac
+  case "$CXXFLAGS" in *'-DSUPERBBLAS_USE_CBLAS'*) ;; *) exit 1;; esac
   case "$CFLAGS" in *'-DKEEP_C=1'*) ;; *) exit 1;; esac
   case "$CPPFLAGS" in *'-DKEEP_CPP=1'*) ;; *) exit 1;; esac
 )

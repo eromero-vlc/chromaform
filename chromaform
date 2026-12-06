@@ -101,8 +101,9 @@ Some packages have special optional features.
    and LIBS suggesting the use of MKL, OpenBLAS, and ATLAS, and use that. Otherwise, it
    uses MKL if MKLROOT is set, or OpenBLAS or ATLAS if they have pkg-config sets
    available.
-   'accelerate' uses Apple's Accelerate framework for serial CPU builds on macOS
-   (--mpi=no), selecting Tensor's veclib and Hadron's macos-blas backends.
+   'accelerate' uses Apple's Accelerate framework for CPU builds on macOS,
+   including MPI Chroma and serial Redstar. Datalib remains serial. Tensor uses
+   veclib and Hadron uses macos-blas; CUDA/HIP configurations are not supported.
 
 --gmp=[build|system]
    Use the qmp in the system if 'system' is given; otherwise, it
@@ -657,8 +658,8 @@ fi
 # Accelerate is a system framework, not an OpenBLAS installation.
 configure_accelerate_backend() {
 	[ "$use_blas" == accelerate ] || return 0
-	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ] || [ "$use_mpi" != nop ]; then
-		echo "--blas=accelerate requires a serial CPU build on macOS (--mpi=no)" >&2
+	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ]; then
+		echo "--blas=accelerate requires a CPU build on macOS (CUDA/HIP are not supported)" >&2
 		return 1
 	fi
 	if [ x${openblas}x != xx ]; then
@@ -2188,6 +2189,7 @@ if [ x${qmp}x != xx ]; then
 	[ $use_qdpjit == yes -o x${quda}x != xx ] && use_qmp_cmake="yes"
 	[ ${use_qmp_cmake} == yes ] && qmp_install="qmp-cmake"
 	[ $use_devel_datalib_reorg == yes ] && qmp_install+="-mpi"
+	qmp_install+="$blas_suffix"
 	sdir="${srcdir}/${qmp_src}"
 	bdir="${builddir}/${qmp_install}"
 	idir="${installdir}/${qmp_install}"
@@ -2279,6 +2281,7 @@ if [ x${qdp}x != xx ]; then
 	for qdp_nd in 3 4 ; do
 		qdp_install="${qdp_src}-${qdp_prec}-nd${qdp_nd}"
 		[ ${use_qdp_cmake} == yes ] && qdp_install+="-cmake"
+		qdp_install+="$blas_suffix"
 		bdir="${builddir}/${qdp_install}"
 		idir="${installdir}/${qdp_install}"
 		info "Doing ${qdp} QDP nd=$qdp_nd; source=$sdir build=$bdir install=$idir"
@@ -2322,8 +2325,10 @@ if [ x${qdp}x != xx ]; then
 	done
 	qdp_install="${qdp_src}-${qdp_prec}-nd4"
 	[ ${use_qdp_cmake} == yes ] && qdp_install+="-cmake"
+	qdp_install+="$blas_suffix"
 	qdp3d_install="${qdp_src}-${qdp_prec}-nd3"
 	[ ${use_qdp_cmake} == yes ] && qdp3d_install+="-cmake"
+	qdp3d_install+="$blas_suffix"
 	if [ $use_qdpjit == yes ]; then
 		export LD_LIBRARY_PATH="${installdir}/${qdp_install}/lib:$LD_LIBRARY_PATH"
 		if [ x${do_export_env}x != xx ]; then
@@ -2569,7 +2574,7 @@ fi
 
 
 if [ x${primme}x != xx ]; then
-	primme_install="primme-${use_arch}"
+	primme_install="primme-${use_arch}${blas_suffix}"
 	sdir="${srcdir}/${primme_src}"
 	bdir="${builddir}/${primme_install}"
 	idir="${installdir}/${primme_install}"
