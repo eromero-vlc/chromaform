@@ -74,7 +74,6 @@ Some packages have special optional features.
    SERIAL_CC and SERIAL_CXX override serial compiler discovery; keep the same
    C++ and OpenMP runtimes.
 
-
 * CMake, LLVM, BLAS, GMP, LIBXML2:
    Some packages require CMake, LLVM, and BLAS, and this are the options to select
    which implementation to use.
@@ -430,7 +429,7 @@ if [ $use_devel_datalib_reorg == yes -a x${chroma}x != xx ]; then
 fi
 # Set the default for use_mpi
 if [ ${use_mpi} == duno ] ; then
-	if [ x${openmpi} != x -o x${mvapich2} ] || [ x${adat} == x -a x${colorvec} == x -a x${redstar} == x ] ; then
+	if [ x${openmpi} != x -o x${mvapich2} -o x${chroma} != x -o x${quda} != x -o x${qphix} != x -o x${mgproto} != x ] ; then
 		use_mpi="yes"
 	else
 		use_mpi="nop"
@@ -1577,7 +1576,7 @@ metal_clover           https://github.com/JeffersonLab/MetalClover.git main
 chroma-sp              https://github.com/JeffersonLab/chroma          eloy/mgproton
 chroma-restructure     https://github.com/JeffersonLab/chroma          restructure
 chroma-fs-sp           https://github.com/twLQCD/chroma.git            travis/mgproton-progress-blocking-fs
-chroma-devel-datalib-reorg https://github.com/JeffersonLab/chroma rge/devel-datalib-reorg
+chroma-devel-datalib-reorg https://github.com/JeffersonLab/chroma      rge/devel-datalib-reorg
 chroma                 https://github.com/JeffersonLab/chroma          devel
 qphix                  https://github.com/JeffersonLab/qphix           devel
 mgproto                https://github.com/JeffersonLab/mg_proto        devel
@@ -1588,7 +1587,7 @@ hadron-master          https://github.com/JeffersonLab/hadron          master
 tensor                 https://github.com/JeffersonLab/tensor          master
 redstar                https://github.com/JeffersonLab/redstar         devel
 redstar-master         https://github.com/JeffersonLab/redstar         master
-redstar-devel-datalib-reorg https://github.com/JeffersonLab/redstar rge/devel-datalib-reorg
+redstar-devel-datalib-reorg https://github.com/JeffersonLab/redstar    rge/devel-datalib-reorg
 adat                   https://github.com/JeffersonLab/adat            devel
 adat-master            https://github.com/JeffersonLab/adat            master
 redstardl              https://github.com/JeffersonLab/adat            eloy/redstar-datalib
@@ -1625,8 +1624,8 @@ gcc                    https://mirrors.ocf.berkeley.edu/gnu/gcc/gcc-14.1.0/gcc-1
 isl                    https://gcc.gnu.org/pub/gcc/infrastructure/isl-0.24.tar.bz2
 mpc                    https://ftp.gnu.org/gnu/mpc/mpc-1.2.1.tar.gz
 boost                  https://boostorg.jfrog.io/artifactory/main/release/1.80.0/source/boost_1_80_0.tar.bz2
-ucx                    https://github.com/openucx/ucx/releases/download/v1.16.0/ucx-1.16.0.tar.gz
-openmpi                https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.3.tar.bz2
+ucx                    https://github.com/openucx/ucx/releases/download/v1.22.0/ucx-1.22.0.tar.gz
+openmpi                https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2
 mvapich2               https://mvapich.cse.ohio-state.edu/download/mvapich/mv2/mvapich2-2.3.7-1.tar.gz
 autoconf               http://ftp.gnu.org/gnu/autoconf/autoconf-2.72.tar.xz
 automake               https://ftp.gnu.org/gnu/automake/automake-1.16.5.tar.gz
@@ -1771,7 +1770,7 @@ if [ x${ucx}x != xx ]; then
 		cuda) ucx_extra+=" --with-cuda=$CUDADIR" ;;
 		hip) ucx_extra+=" --with-rocm=`hipconfig -R`" ;;
 		esac
-		sed -i 's/-Werror//g' ${sdir}/configure
+		sed -i.bak 's/-Werror//g' ${sdir}/configure
 		CFLAGS= CXXFLAGS= LDFLAGS= LIBS= run ${sdir}/configure --prefix=${idir} --without-java --enable-cma --with-verbs --enable-mt --without-xpmem --disable-doxygen-doc $ucx_extra
 		run ${MYMAKE} -j $MAKE_JN
 		run ${MYMAKE} install
@@ -2535,12 +2534,12 @@ if [ x${quda}x != xx ]; then
 		quda_extra_args+=" -DQUDA_INTERFACE_QDP=ON -DQDPXX_DIR=${installdir}/${qdp_install}/lib/cmake/QDPXX"
 
 		# Hack, avoid downloading files
-		sed '/./{H;$!d} ; x ; s/file([^)]*)/# ups/' -i ${sdir}/cmake/CPM.cmake
+		sed -i.bak '/./{H;$!d} ; x ; s/file([^)]*)/# ups/' ${sdir}/cmake/CPM.cmake
 		ln -s -f $srcdir/cpm/cmake/CPM.cmake $srcdir/cpm/CPM_0.40.2.cmake
 
 		# Hack, remove cmake complain
-		sed 's@target_include_directories(quda PUBLIC ${ROCM_PATH}/hipfft/include)@# ups@' -i ${sdir}/lib/targets/hip/target_hip.cmake
-		sed 's@target_link_libraries(quda PRIVATE CCCL::CCCL)@# ups@' -i ${sdir}/lib/targets/cuda/target_cuda.cmake
+		sed -i.bak 's@target_include_directories(quda PUBLIC ${ROCM_PATH}/hipfft/include)@# ups@' ${sdir}/lib/targets/hip/target_hip.cmake
+		sed -i.bak 's@target_link_libraries(quda PRIVATE CCCL::CCCL)@# ups@' ${sdir}/lib/targets/cuda/target_cuda.cmake
 
 		run rm -rf $bdir $idir
 		run mkdir -p $bdir
@@ -2586,8 +2585,8 @@ if [ x${quda}x != xx ]; then
 		run ${MYMAKE} install -j $MAKE_JN
 
 		# Avoid QUDA injecting HIP language into anything linked with it
-		[ $use_arch == hip ] && sed -i 's/;HIP//' ${idir}/lib/cmake/QUDA/QUDATargets-release.cmake
-		[ $use_arch == hip ] && sed -i 's/enable_language(HIP)//' ${idir}/lib/cmake/QUDA/find_target_hip_dependencies.cmake
+		[ $use_arch == hip ] && sed -i.bak 's/;HIP//' ${idir}/lib/cmake/QUDA/QUDATargets-release.cmake
+		[ $use_arch == hip ] && sed -i.bak 's/enable_language(HIP)//' ${idir}/lib/cmake/QUDA/find_target_hip_dependencies.cmake
 		popd
 	fi
 	if [ $use_arch == hip ]; then
@@ -2861,7 +2860,8 @@ if [ x${datalib}x != xx ]; then
 			use_serial_compilers || exit $?
 			datalib_extra=""
 			[ $use_libxml2 == libxml2 ] && datalib_extra="--with-libxml2=${installdir}/${libxml2_install}"
-			OPENMP_LIBS="${OPENMP_LIBS:-$LIBS}" run ${sdir}/configure --prefix=${idir} --enable-openmp $datalib_extra
+			[ x${use_openmp}x != xnopx ] && datalib_extra+=" --enable-openmp"
+			OPENMP_LIBS="${OPENMP_LIBS:-$LIBS}" run ${sdir}/configure --prefix=${idir} $datalib_extra
 			run ${MYMAKE} install -j $MAKE_JN
 		) || exit $?
 	fi
