@@ -233,13 +233,39 @@ with the reorganization branch.
 
 #### Optional MetalClover solvers
 
-On Apple Silicon macOS, request `metal_clover chroma` to have chromaform clone,
-build, and install MetalClover before configuring MPI Chroma:
+On Apple Silicon with macOS 15 or newer and Apple's developer tools installed,
+use this complete sequence to update your fork, install Open MPI and libomp,
+verify the compilers, and build MetalClover followed by MPI Chroma:
 
 ```bash
+cd /Users/admin/Downloads/chromaform.devel-datalib-reorg
+git pull --ff-only origin main
+
+# Install MPI and the OpenMP runtime.
+brew install open-mpi libomp
+
+# Verify MPI wrappers and underlying compilers.
+command -v mpicc mpicxx
+mpicc --showme:command
+mpicxx --showme:command
+mpicxx --version
+xcrun --find clang++
+
+# Verify libomp.
+omp_prefix="$(brew --prefix libomp)"
+test -f "$omp_prefix/include/omp.h" &&
+test -f "$omp_prefix/lib/libomp.dylib" &&
+echo "libomp found: $omp_prefix"
+
+# Clone, build, and install MetalClover, then build MPI Chroma.
 ./chromaform --devel-datalib-reorg --mpi=yes --blas=accelerate \
   --autoflags=yes metal_clover chroma CC=mpicc CXX=mpicxx
 ```
+
+The MPI wrappers should use compatible Apple Clang compilers. Leave `--openmp`
+unset for automatic libomp detection; no `FC` setting is needed. MetalClover uses
+`xcrun clang++`, Chroma uses `mpicc`/`mpicxx`, and datalib automatically uses the
+underlying serial compilers. ADAT is not built.
 
 Chromaform clones `JeffersonLab/MetalClover` branch `main` into `src/metal_clover`,
 builds its public C ABI in `build/metal_clover`, and installs the header and
