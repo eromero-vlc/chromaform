@@ -159,6 +159,34 @@ BLAS/LAPACK, not OpenMP. This backend supports serial CPU builds on macOS only;
 MPI and CUDA/HIP configurations are rejected. No `FC` setting is needed for
 Accelerate itself.
 
+Install libomp with Homebrew and verify its headers and runtime library:
+
+```bash
+brew install libomp
+
+omp_prefix="$(brew --prefix libomp)"
+ls "$omp_prefix/include/omp.h" "$omp_prefix/lib/libomp.dylib"
+```
+
+Check Chromaform's detection without compiling any packages:
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=no --blas=accelerate \
+  --autoflags=yes --download-only redstar \
+  CC=/usr/bin/clang CXX=/usr/bin/clang++ \
+  2>&1 | tee accelerate-setup.log
+
+grep -E 'Found libomp|Using CXXFLAGS|Using LDFLAGS|Using LIBS' \
+  accelerate-setup.log
+```
+
+This preparation step may download missing sources but does not build packages.
+Expect `Found libomp for Apple clang; enabling OpenMP`. The printed flags should
+contain `-Xpreprocessor -fopenmp`, the libomp include path, and `-L.../lib -lomp`,
+alongside `-framework Accelerate`. Leave `--openmp` unset and keep
+`--autoflags=yes` so automatic detection runs. No `brew link --force` is needed.
+Once detection succeeds, rerun the command without `--download-only` to build.
+
 The option adds `-framework Accelerate` to the linker flags, selects Tensor's
 `veclib` backend and Hadron's `--enable-macos-blas` mode, and enables SuperbBLAS's
 CBLAS interface. No OpenBLAS package is downloaded or built. Accelerate packages
