@@ -148,9 +148,6 @@ instead of OpenBLAS. Adjust `chromaform` if your checkout has a different name:
 ```bash
 cd chromaform
 git pull --ff-only origin main
-
-./chromaform --devel-datalib-reorg --mpi=no --blas=accelerate \
-  redstar CC=clang CXX=clang++
 ```
 
 Use Apple Clang with C++20 support and an installed OpenMP runtime (`libomp`).
@@ -185,7 +182,13 @@ Expect `Found libomp for Apple clang; enabling OpenMP`. The printed flags should
 contain `-Xpreprocessor -fopenmp`, the libomp include path, and `-L.../lib -lomp`,
 alongside `-framework Accelerate`. Leave `--openmp` unset and keep
 `--autoflags=yes` so automatic detection runs. No `brew link --force` is needed.
-Once detection succeeds, rerun the command without `--download-only` to build.
+Once detection succeeds, build serial Redstar with the same Apple Clang settings:
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=no --blas=accelerate \
+  --autoflags=yes redstar \
+  CC=/usr/bin/clang CXX=/usr/bin/clang++
+```
 
 The option adds `-framework Accelerate` to the linker flags, selects Tensor's
 `veclib` backend and Hadron's `--enable-macos-blas` mode, and enables SuperbBLAS's
