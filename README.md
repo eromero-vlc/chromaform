@@ -233,8 +233,31 @@ with the reorganization branch.
 
 #### Optional MetalClover solvers
 
-To enable MetalClover in the MPI Accelerate build, point `--with-metal` at an
-existing MetalClover installation (not its source or build directory):
+On Apple Silicon macOS, request `metal_clover chroma` to have chromaform clone,
+build, and install MetalClover before configuring MPI Chroma:
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=yes --blas=accelerate \
+  --autoflags=yes metal_clover chroma CC=mpicc CXX=mpicxx
+```
+
+Chromaform clones `JeffersonLab/MetalClover` branch `main` into `src/metal_clover`,
+builds its public C ABI in `build/metal_clover`, and installs the header and
+`libmetalclover.dylib` under `install/metal_clover`. Custom source/build/install
+roots are respected. The backend uses `xcrun clang++` and its own compiler flags;
+Chroma retains the supplied MPI wrappers and datalib retains its serial compiler.
+The shader embedding step uses shell/awk in the build copy, leaving the checkout
+untouched. Only the library and install targets run, not benchmarks or tests.
+Install Apple's command-line developer tools (`xcode-select --install`) if needed.
+The current upstream library targets macOS 15 or newer on Apple Silicon.
+
+`metal_clover` can also be built alone. It follows the usual `--download-only`,
+`--update` (reuse existing sources/install), `--install` (fresh clone and rebuild),
+and `--clean` actions. To refresh both packages, use `--install metal_clover chroma`.
+Plain `chroma` does not automatically enable MetalClover.
+
+Alternatively, point `--with-metal` at an existing MetalClover installation
+(not its source or build directory):
 
 ```bash
 ./chromaform --devel-datalib-reorg --mpi=yes --blas=accelerate \
@@ -252,8 +275,9 @@ use `--install chroma` to rebuild Chroma against it.
 
 MetalClover requires macOS, CPU QDP++ with double precision, four dimensions,
 three colors, and four spins. Do not use `--float` or `--qdpjit=yes`.
-Chromaform requires `--devel-datalib-reorg` and a Chroma target for this option;
-it does not build MetalClover itself. Chroma keeps MPI and `CORR_SUPERB`, datalib
+Chromaform requires `--devel-datalib-reorg` and a Chroma target when enabling
+MetalClover in Chroma. Use either `metal_clover` or `--with-metal`, not both.
+Chroma keeps MPI and `CORR_SUPERB`, datalib
 keeps its serial compiler and installation, and ADAT is not built. Enabling the
 solver at build time also requires selecting a Metal solver in the runtime XML.
 

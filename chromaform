@@ -17,7 +17,7 @@ chromaform [--source-dir=dir] [--build-dir=dir] [--install-dir=dir]             
            [--clean|--install|--update|--download-only] [gcc] [openmpi] [mvapich2]        \\
            [cmake] [llvm] [automake] [cub] [thrust] [openblas] [gmp] [libxml2] [eigen]    \\
            [ncurses] [libfuse3] [anarchofs]                                               \\
-           [qmp] [qdp] [superbblas] [primme] [magma] [mgproto] [qphix] [quda] [chroma]    \\
+           [qmp] [qdp] [superbblas] [primme] [magma] [mgproto] [qphix] [quda] [metal_clover] [chroma] \\
            [datalib] [laplace_eigs] [adat] [colorvec] [tensor] [hadron] [redstar] [redstardl]       \\
            [CC=...] [CFLAGS=...] [CXX=...] [CXXFLAGS=...] [FC=...] [SM=...]               \\
            [CMAKE_EXTRA_FLAGS=...]
@@ -108,7 +108,8 @@ Some packages have special optional features.
 --with-metal=DIR
    Enable Chroma's MetalClover solvers using an existing installation in DIR.
    Requires macOS, CPU QDP++ in double precision, and --devel-datalib-reorg.
-   Datalib remains serial; MetalClover itself is not built by chromaform.
+   Datalib remains serial. Alternatively, request 'metal_clover chroma' to clone,
+   build, and install MetalClover automatically on macOS (Apple Silicon).
 
 --gmp=[build|system]
    Use the qmp in the system if 'system' is given; otherwise, it
@@ -197,6 +198,7 @@ use_thrust=""
 use_blas=""
 blas_suffix=""
 metal_home=""
+metal_clover=""
 use_gmp=""
 use_libxml2=""
 use_libfuse3=""
@@ -354,6 +356,7 @@ for (( i=1 ; i<=n ; ++i )); do
 	quda) quda="$action";;
 	mugiq) mugiq="$action";;
 	chroma) chroma="$action";;
+	metal_clover) metal_clover="$action";;
 	laplace_eigs) laplace_eigs="$action";;
 	datalib) datalib="$action";;
 	adat) adat="$action";;
@@ -458,14 +461,22 @@ if [ x$use_qdpjit == x ] ; then
 fi
 
 validate_metal_backend() {
-	[ -n "$metal_home" ] || return 0
+	if [ -n "$metal_clover" ]; then
+		if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+			echo 'metal_clover requires macOS on Apple Silicon' >&2
+			return 1
+		fi
+		[ -z "$metal_home" ] || { echo 'Use metal_clover or --with-metal=DIR, not both' >&2; return 1; }
+	fi
+	# A standalone MetalClover target does not require Chroma or QDP++.
+	[ -n "$metal_home" ] || [ -n "$metal_clover" -a -n "$chroma" ] || return 0
 	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ] ||
 	   [ "$use_devel_datalib_reorg" != yes ] || [ "$use_qdpjit" == yes ] ||
 	   [ "$use_float" == yes ] || [ -z "$chroma" ]; then
 		echo '--with-metal requires macOS CPU Chroma, --devel-datalib-reorg, and double-precision QDP++ (no --float or --qdpjit=yes)' >&2
 		return 1
 	fi
-	metal_home="$(cd "$metal_home" && pwd -P)" || return 1
+	[ -z "$metal_home" ] || metal_home="$(cd "$metal_home" && pwd -P)" || return 1
 }
 validate_metal_backend || exit $?
 
@@ -590,6 +601,41 @@ fix_hadron_cxxld() {
 		return 1
 	fi
 	cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	rm -f "$prepared"
+}
+
+# Replace shader embedding only in MetalClover's build copy, leaving sources intact.
+prepare_metal_shaders() {
+	local root="$1" prepared
+	cat > "$root/embed-shaders.sh" <<'METAL_EMBED'
+#!/bin/sh
+set -eu
+output="$1"
+shift
+# Keep the upstream embedding order (solve/evenodd are supplied by other fragments).
+set -- kernels.metal bicgstab.metal clover.metal multigrid.metal sparse_coarse.metal compact_clover.metal mg_real_tune.metal packed_clover.metal
+awk 'index($0, ")MC_SHADER\"") { exit 1 }' "$@" || {
+    echo 'Metal shader contains the C++ raw-string delimiter' >&2; exit 1;
+}
+mkdir -p "$(dirname "$output")"
+{
+    printf 'namespace MetalCloverEnv {\nstatic const char metalclover_shader[] = R"MC_SHADER(\n'
+    first=yes
+    for shader do
+        [ "$first" = yes ] || printf '\n'
+        cat "$shader"
+        first=no
+    done
+    printf ')MC_SHADER";\n} // namespace MetalCloverEnv\n'
+} > "$output"
+METAL_EMBED
+	prepared="$(mktemp "$root/Makefile.XXXXXX")" || return 1
+	awk '
+$0 == "\tpython3 embed_shaders.py $@" { print "\tsh embed-shaders.sh $@"; changed++; next }
+{ print }
+END { if (changed != 1) exit 1 }
+' "$root/Makefile" > "$prepared" || { rm -f "$prepared"; return 1; }
+	cat "$prepared" > "$root/Makefile" || { rm -f "$prepared"; return 1; }
 	rm -f "$prepared"
 }
 
@@ -1267,6 +1313,9 @@ fi
 if [ x${mgproto}x != xx ]; then
 	mgproto_src="mgproto"
 fi
+if [ -n "$metal_clover" ]; then
+	metal_clover_src="metal_clover"
+fi
 if [ x${chroma}x != xx ]; then
 	chroma_src="chroma"
 	if [ $use_devel_datalib_reorg == yes ]; then
@@ -1414,6 +1463,7 @@ $superbblas   $superbblas_src
 $mugiq        $mugiq_src
 $quda         $quda_src
 $cpm          $cpm_src
+$metal_clover $metal_clover_src
 $chroma       $chroma_src
 $laplace_eigs $laplace_eigs_src
 $redstardl    $redstardl_src
@@ -1450,6 +1500,7 @@ qdp-jit                https://github.com/JeffersonLab/qdp-jit         devel
 qdp-jit-prev-llvm17    https://github.com/JeffersonLab/qdp-jit         7c0cdf308dba714e544d4b1f0f5dc3d69e1b46df
 qmp                    https://github.com/usqcd-software/qmp           devel
 chroma                 https://github.com/JeffersonLab/chroma          devel
+metal_clover           https://github.com/JeffersonLab/MetalClover.git main
 chroma-sp              https://github.com/JeffersonLab/chroma          eloy/mgproton
 chroma-restructure     https://github.com/JeffersonLab/chroma          restructure
 chroma-fs-sp           https://github.com/twLQCD/chroma.git            travis/mgproton-progress-blocking-fs
@@ -2771,6 +2822,30 @@ if [ x${redstardl}x != xx ]; then
 			run ${MYMAKE} install -j $MAKE_JN
 		)
 	fi
+fi
+
+if [ -n "$metal_clover" ]; then
+	metal_clover_install="metal_clover"
+	sdir="${srcdir}/${metal_clover_src}"
+	bdir="${builddir}/${metal_clover_install}"
+	idir="${installdir}/${metal_clover_install}"
+	info "Doing ${metal_clover} MetalClover; source=$sdir build=$bdir install=$idir"
+	if [ $do_cleaning == yes ]; then
+		[ "$metal_clover" == clean ] && run rm -rf "$sdir" "$bdir" "$idir"
+	elif [ "$metal_clover" == install -o ! -d "$idir" ]; then
+		(
+			run rm -rf "$bdir" "$idir"
+			run mkdir -p "$bdir"
+			run cp -R "$sdir/metal-bsr-prototype/." "$bdir/"
+			run prepare_metal_shaders "$bdir"
+			cd "$bdir" || exit 1
+			# The Objective-C++ backend uses Apple Clang/libc++, not MPI wrappers.
+			unset CC CXX FC CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LIBS
+			run "${MYMAKE}" library -j "$MAKE_JN" 'CXX=xcrun clang++'
+			run "${MYMAKE}" install "PREFIX=$idir" 'CXX=xcrun clang++'
+		) || exit $?
+	fi
+	metal_home="$idir"
 fi
 
 if [ x${chroma}x != xx ]; then
