@@ -9,7 +9,7 @@ chromaform [--source-dir=dir] [--build-dir=dir] [--install-dir=dir]             
            [--cmake=build|--cmake=system] [--llvm=build|--llvm=system]                    \\
            [--thrust=build|--thrust=system] [--gmp=build|--gmp=system]                    \\
            [--libxml2=build|--libxml2=system] [--tinfo=build|--tinfo=system]              \\
-           [--blas=openblas|--blas=openblas-system|--blas=atlas-system|--blas=mkl]        \\
+           [--blas=openblas|--blas=openblas-system|--blas=atlas-system|--blas=mkl|--blas=accelerate] \\
            [-g|-O|-Onone] [--avx|--avx2|--knl|--avx512|--zen2|...|-zen5] [--autoflags=no] \\
            [--std=c++11|--std=c++14|--std=c++17|--std=c++20]                              \\
            [--clean|--install|--update|--download-only] [gcc] [openmpi] [mvapich2]        \\
@@ -103,6 +103,8 @@ Compiler discovery and scope-isolation checks can be run with
 without downloading or building with `bash tests/branch-selection.sh`. Macro-guard
 and portable source-preparation checks use `bash tests/chroma-mpi-guards.sh` and
 `bash tests/source-preparation.sh`, respectively; neither rebuilds any packages.
+Accelerate backend routing and cache isolation can be checked with
+`bash tests/accelerate-backend.sh` without compiling packages.
 
 Build Chroma separately with MPI and OpenBLAS:
 
@@ -138,6 +140,27 @@ To build serial ADAT and datalib alone:
 ./chromaform --devel-datalib-reorg --mpi=no --blas=openblas adat
 ```
 
+### macOS: serial Redstar with Accelerate
+
+Use Apple's system Accelerate framework instead of OpenBLAS:
+
+```bash
+./chromaform --devel-datalib-reorg --mpi=no --blas=accelerate \
+  redstar CC=clang CXX=clang++
+```
+
+Use Apple Clang with C++20 support and an installed OpenMP runtime (`libomp`).
+Chromaform detects libomp in the usual Homebrew locations. Accelerate supplies
+BLAS/LAPACK, not OpenMP. This backend supports serial CPU builds on macOS only;
+MPI and CUDA/HIP configurations are rejected.
+
+The option adds `-framework Accelerate` to the linker flags, selects Tensor's
+`veclib` backend and Hadron's `--enable-macos-blas` mode, and enables SuperbBLAS's
+CBLAS interface. No OpenBLAS package is downloaded or built. Accelerate packages
+use separate build/install names ending in or containing `-accelerate`, including
+the shared serial datalib, so an existing OpenBLAS installation is not reused.
+The serial Redstar chain still uses `rge/devel-datalib-reorg` for datalib, ADAT,
+Colorvec, and Redstar.
 
 ### JLab 24s: GNU compilers and Open MPI
 
@@ -200,13 +223,15 @@ compiler and library environment available when running the installed programs.
    downloads a recent version. By default, it detects the thrust version available, and
    download cub and thrust if it is not.
 
-* `--blas=[openblas|openblas-system|atlas-system|mkl]`:
+* `--blas=[openblas|openblas-system|atlas-system|mkl|accelerate]`:
    Build OpenBLAS if 'openblas' is given, or use the system OpenBLAS, ATLAS, or MKL if
    'openblas-system', 'atlas-system', 'mkl' is given, respectively. If using MKL, plase
    set the environ variable MKLROOT. By default, it detects if there are flags in LDFLAGS
    and LIBS suggesting the use of MKL, OpenBLAS, and ATLAS, and use that. Otherwise, it
    uses MKL if MKLROOT is set, or OpenBLAS or ATLAS if they have pkg-config sets
    available.
+   Use `accelerate` for Apple's system BLAS/LAPACK framework in serial CPU builds
+   on macOS (`--mpi=no`), as shown above.
 
 * `--gmp=[build|system]`:
    Use the qmp in the system if 'system' is given; otherwise, it
