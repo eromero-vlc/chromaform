@@ -11,14 +11,14 @@ chromaform [--source-dir=dir] [--build-dir=dir] [--install-dir=dir]             
            [--cmake=build|--cmake=system] [--llvm=build|--llvm=system]                    \\
            [--thrust=build|--thrust=system] [--gmp=build|--gmp=system]                    \\
            [--libxml2=build|--libxml2=system] [--tinfo=build|--tinfo=system]              \\
-           [--blas=openblas|--blas=openblas-system|--blas=atlas-system|--blas=mkl]        \\
+           [--blas=openblas|--blas=openblas-system|--blas=atlas-system|--blas=mkl|--blas=accelerate] \\
            [-g|-O|-Onone] [--avx|--avx2|--knl|--avx512|--zen2|...|-zen5] [--autoflags=no] \\
            [--std=c++11|--std=c++14|--std=c++17|--std=c++20]                              \\
            [--clean|--install|--update|--download-only] [gcc] [openmpi] [mvapich2]        \\
            [cmake] [llvm] [automake] [cub] [thrust] [openblas] [gmp] [libxml2] [eigen]    \\
-           [ncurses] [libfuse3] [anarchofs] [magma]                                       \\
-           [qmp] [qdp] [superbblas] [primme] [mgproto] [qphix] [quda] [chroma] [datalib]  \\
-           [laplace_eigs] [adat] [colorvec] [tensor] [hadron] [redstar] [redstardl]       \\
+           [ncurses] [libfuse3] [anarchofs]                                               \\
+           [qmp] [qdp] [superbblas] [primme] [magma] [mgproto] [qphix] [quda] [metal_clover] [chroma] \\
+           [datalib] [laplace_eigs] [adat] [colorvec] [tensor] [hadron] [redstar] [redstardl]       \\
            [CC=...] [CFLAGS=...] [CXX=...] [CXXFLAGS=...] [FC=...] [SM=...]               \\
            [CMAKE_EXTRA_FLAGS=...]
 
@@ -69,7 +69,10 @@ Some packages have special optional features.
    Chroma uses MPI; --mpi controls ADAT, Colorvec, and Redstar.
 
 --mpi=yes|no
-   Enable or disable MPI for ADAT, Colorvec, and Redstar. 
+   Enable or disable MPI for ADAT, Colorvec, and Redstar. Standalone datalib
+   always uses the underlying non-MPI compiler; reorganized Chroma requires MPI.
+   SERIAL_CC and SERIAL_CXX override serial compiler discovery; keep the same
+   C++ and OpenMP runtimes.
 
 * CMake, LLVM, BLAS, GMP, LIBXML2:
    Some packages require CMake, LLVM, and BLAS, and this are the options to select
@@ -90,13 +93,22 @@ Some packages have special optional features.
    downloads a recent version. By default, it detects the thrust version available, and
    download cub and thrust if it is not.
 
---blas=[openblas|openblas-system|atlas-system|mkl]
+--blas=[openblas|openblas-system|atlas-system|mkl|accelerate]
    Build OpenBLAS if 'openblas' is given, or use the system OpenBLAS, ATLAS, or MKL if
    'openblas-system', 'atlas-system', 'mkl' is given, respectively. If using MKL, plase
    set the environ variable MKLROOT. By default, it detects if there are flags in LDFLAGS
    and LIBS suggesting the use of MKL, OpenBLAS, and ATLAS, and use that. Otherwise, it
    uses MKL if MKLROOT is set, or OpenBLAS or ATLAS if they have pkg-config sets
    available.
+   'accelerate' uses Apple's Accelerate framework for CPU builds on macOS,
+   including MPI Chroma and serial Redstar. Datalib remains serial. Tensor uses
+   veclib and Hadron uses macos-blas; CUDA/HIP configurations are not supported.
+
+--with-metal=DIR
+   Enable Chroma's MetalClover solvers using an existing installation in DIR.
+   Requires macOS, CPU QDP++ in double precision, and --devel-datalib-reorg.
+   Datalib remains serial. Alternatively, request 'metal_clover chroma' to clone,
+   build, and install MetalClover automatically on macOS (Apple Silicon).
 
 --gmp=[build|system]
    Use the qmp in the system if 'system' is given; otherwise, it
@@ -183,6 +195,9 @@ use_mg="nop"
 use_llvm=""
 use_thrust=""
 use_blas=""
+blas_suffix=""
+metal_home=""
+metal_clover=""
 use_gmp=""
 use_libxml2=""
 use_libfuse3=""
@@ -297,6 +312,10 @@ for (( i=1 ; i<=n ; ++i )); do
 	--blas=openblas-system) use_blas="openblas-system";;
 	--blas=atlas-system) use_blas="atlas-system";;
 	--blas=mkl) use_blas="mkl-system";;
+	--blas=accelerate) use_blas="accelerate";;
+	--with-metal=*)
+		metal_home="${arg#--with-metal=}"
+		[ -n "$metal_home" ] || { echo '--with-metal requires an installation directory' >&2; exit 1; };;
 	--openmp=no) use_openmp="nop";;
 	--openmp=yes) use_openmp="yes";;
 	--mpi=no) use_mpi="nop";;
@@ -336,6 +355,7 @@ for (( i=1 ; i<=n ; ++i )); do
 	quda) quda="$action";;
 	mugiq) mugiq="$action";;
 	chroma) chroma="$action";;
+	metal_clover) metal_clover="$action";;
 	laplace_eigs) laplace_eigs="$action";;
 	datalib) datalib="$action";;
 	adat) adat="$action";;
@@ -407,7 +427,6 @@ if [ $use_devel_datalib_reorg == yes -a x${chroma}x != xx ]; then
 	fi
 	use_mpi="yes"
 fi
-
 # Set the default for use_mpi
 if [ ${use_mpi} == duno ] ; then
 	if [ x${openmpi} != x -o x${mvapich2} -o x${chroma} != x -o x${quda} != x -o x${qphix} != x -o x${mgproto} != x ] ; then
@@ -439,6 +458,258 @@ if [ x$use_qdpjit == x ] ; then
 	use_qdpjit=nop
 	[ $use_arch != cpu ] && use_qdpjit=yes
 fi
+
+validate_metal_backend() {
+	if [ -n "$metal_clover" ]; then
+		if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+			echo 'metal_clover requires macOS on Apple Silicon' >&2
+			return 1
+		fi
+		[ -z "$metal_home" ] || { echo 'Use metal_clover or --with-metal=DIR, not both' >&2; return 1; }
+	fi
+	# A standalone MetalClover target does not require Chroma or QDP++.
+	[ -n "$metal_home" ] || [ -n "$metal_clover" -a -n "$chroma" ] || return 0
+	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ] ||
+	   [ "$use_devel_datalib_reorg" != yes ] || [ "$use_qdpjit" == yes ] ||
+	   [ "$use_float" == yes ] || [ -z "$chroma" ]; then
+		echo '--with-metal requires macOS CPU Chroma, --devel-datalib-reorg, and double-precision QDP++ (no --float or --qdpjit=yes)' >&2
+		return 1
+	fi
+	[ -z "$metal_home" ] || metal_home="$(cd "$metal_home" && pwd -P)" || return 1
+}
+validate_metal_backend || exit $?
+
+# Resolve the wrapper's actual compiler, without importing MPI include/link flags.
+# Open MPI uses --showme:command; MPICH and Intel MPI use -show.
+underlying_compiler() {
+	local compiler="$1" override="$2" name shown resolved wrapper_flags
+	if [ x${override}x != xx ]; then
+		compiler="$override"
+	fi
+	name="${compiler##*/}"
+	case "$name" in
+	mpi*)
+		shown="$( "$compiler" --showme:command 2>/dev/null )" ||
+			shown="$( "$compiler" -show 2>/dev/null )" || {
+				echo "Cannot resolve $compiler; set SERIAL_CC and SERIAL_CXX to its underlying compilers" >&2
+				return 1
+			}
+		# A normal wrapper reports one compiler followed by optional MPI flags.
+		# Quoted paths and compiler launchers need an explicit serial override.
+		read -r resolved wrapper_flags <<< "$shown"
+		case "${resolved##*/}" in
+		""|mpi*|ccache|sccache|env|*\"*|*\'*)
+			echo "Ambiguous compiler reported by $compiler; set SERIAL_CC and SERIAL_CXX" >&2
+			return 1 ;;
+		esac
+		compiler="$resolved"
+		;;
+	esac
+	command -v "$compiler" >/dev/null || return 1
+	printf '%s\n' "$compiler"
+}
+
+serial_package_flags() {
+	printf '%s\n' "$1" | sed -E '
+:again
+s/(^|[[:space:]])-D(SUPERBBLAS_USE_MPI|SUPERBBLAS_USE_MPIIO|SUPERBBLAS_USE_ANARCHOFS)(=[^[:space:]]*)?([[:space:]]|$)/ /g
+t again
+'
+}
+
+# Invoke only inside a package subshell so MPI consumers retain their settings.
+use_serial_compilers() {
+	CC="$(underlying_compiler "${CC:-cc}" "${SERIAL_CC:-}")" || return 1
+	CXX="$(underlying_compiler "${CXX:-c++}" "${SERIAL_CXX:-}")" || return 1
+	CXXFLAGS="$(serial_package_flags "$CXXFLAGS")"
+	CFLAGS="$(serial_package_flags "$CFLAGS")"
+	CPPFLAGS="$(serial_package_flags "$CPPFLAGS")"
+	export CC CXX CFLAGS CXXFLAGS CPPFLAGS
+	info "Serial package compilers: CC=$CC CXX=$CXX"
+}
+
+# Preserve an early command-line MPI definition when Chroma's headers define it too.
+# Keep this in chromaform so fresh source checkouts receive the same fix.
+guard_chroma_mpi_defines() {
+	local root="$1" relative file prepared
+	for relative in lib/chromabase.h lib/meas/inline/hadron/inline_corr_superb_w.cc lib/util/ferm/superb_contractions.h; do
+		file="$root/$relative"
+		prepared="$(mktemp "${file}.XXXXXX")" || return 1
+		if ! awk '
+{
+    line = $0
+    sub(/\r$/, "", line)
+    if (line ~ /^[ \t]*#[ \t]*define[ \t]+SUPERBBLAS_USE_MPI[ \t]*(\/\/.*)?$/ && previous !~ /^[ \t]*#[ \t]*ifndef[ \t]+SUPERBBLAS_USE_MPI[ \t]*$/) {
+        print "#ifndef SUPERBBLAS_USE_MPI"
+        print
+        print "#endif"
+        previous = "#endif"
+    } else {
+        print
+        previous = line
+    }
+}
+' "$file" > "$prepared"; then
+			rm -f "$prepared"
+			return 1
+		fi
+		if ! cmp -s "$file" "$prepared"; then
+			cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+		fi
+		rm -f "$prepared"
+	done
+}
+
+# Replace GNU split's line-balanced chunks only in the copied SuperbBLAS build.
+prepare_superbblas_split() {
+	local root="$1" prepared
+	cat > "$root/src/split-source.awk" <<'AWK_SPLIT'
+BEGIN {
+    for (i = 0; i < 10; ++i) {
+        file = prefix i
+        printf "%s", "" > file
+        close(file)
+    }
+}
+NR == FNR { total++; next }
+{
+    file = prefix int((10 * FNR - 1) / total)
+    printf "%s", $0 >> file
+    if (FNR < total || final_newline) printf "\n" >> file
+}
+AWK_SPLIT
+	cat > "$root/src/split-source.recipe" <<'MAKE_SPLIT'
+	awk -v prefix="$(LIB_SOURCE_STEM)_" -v final_newline=$$(if [ -z "$$(tail -c 1 "$<")" ]; then echo 1; else echo 0; fi) -f split-source.awk "$<" "$<"
+MAKE_SPLIT
+	prepared="$(mktemp "$root/src/Makefile.XXXXXX")" || return 1
+	if ! awk 'NR == FNR { recipe = $0; next }
+/^[ \t]*split -d -n l\/10 -a 1 / { print recipe; next }
+{ print }' "$root/src/split-source.recipe" "$root/src/Makefile" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	cat "$prepared" > "$root/src/Makefile" || { rm -f "$prepared"; return 1; }
+	rm -f "$prepared"
+}
+
+fix_hadron_cxxld() {
+	local file="$1" prepared
+	prepared="$(mktemp "${file}.XXXXXX")" || return 1
+	if ! sed 's/hadron_cxxld="@CXXLD@"/hadron_cxxld="@CXX@"/g' "$file" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	rm -f "$prepared"
+}
+
+# Replace shader embedding only in MetalClover's build copy, leaving sources intact.
+prepare_metal_shaders() {
+	local root="$1" prepared
+	cat > "$root/embed-shaders.sh" <<'METAL_EMBED'
+#!/bin/sh
+set -eu
+output="$1"
+shift
+# Keep the upstream embedding order (solve/evenodd are supplied by other fragments).
+set -- kernels.metal bicgstab.metal clover.metal multigrid.metal sparse_coarse.metal compact_clover.metal mg_real_tune.metal packed_clover.metal
+awk 'index($0, ")MC_SHADER\"") { exit 1 }' "$@" || {
+    echo 'Metal shader contains the C++ raw-string delimiter' >&2; exit 1;
+}
+mkdir -p "$(dirname "$output")"
+{
+    printf 'namespace MetalCloverEnv {\nstatic const char metalclover_shader[] = R"MC_SHADER(\n'
+    first=yes
+    for shader do
+        [ "$first" = yes ] || printf '\n'
+        cat "$shader"
+        first=no
+    done
+    printf ')MC_SHADER";\n} // namespace MetalCloverEnv\n'
+} > "$output"
+METAL_EMBED
+	prepared="$(mktemp "$root/Makefile.XXXXXX")" || return 1
+	awk '
+$0 == "\tpython3 embed_shaders.py $@" { print "\tsh embed-shaders.sh $@"; changed++; next }
+{ print }
+END { if (changed != 1) exit 1 }
+' "$root/Makefile" > "$prepared" || { rm -f "$prepared"; return 1; }
+	cat "$prepared" > "$root/Makefile" || { rm -f "$prepared"; return 1; }
+	rm -f "$prepared"
+}
+
+# Remove fixed diagnostic formatting buffers; preserve full messages and return counts.
+prepare_qdp_diagnostics() {
+	local file="$1/lib/qdp_util.cc" prepared
+	prepared="$(mktemp "${file}.XXXXXX")" || return 1
+	if ! awk '
+function body(name, stream, label, fatal) {
+    stream = (name == "QDP_info" ? "stdout" : "stderr")
+    label = (name == "QDP_info" ? "info" : name == "QDP_error" ? "error" : "fatal error")
+    fatal = (name == "QDP_error_exit")
+    print "{"
+    print "  // chromaform: stream diagnostics without fixed-size message buffers."
+    print "  char hostname[256] = {};"
+    print "  if (gethostname(hostname, sizeof(hostname) - 1) != 0)"
+    print "    std::snprintf(hostname, sizeof(hostname), \"unknown\");"
+    print "  hostname[sizeof(hostname) - 1] = '\''\\0'\'';"
+    print "  const int rank = Layout::nodeNumber();"
+    print "  const int size = Layout::numNodes();"
+    print "  FILE* const stream = " stream ";"
+    print "  flockfile(stream);"
+    print "  const int prefix_status = std::fprintf(stream, \"QDP m%d,n%d@%s " label ":  \", rank, size, hostname);"
+    print "  va_list argp;"
+    print "  va_start(argp, format);"
+    print "  const int status = std::vfprintf(stream, format, argp);"
+    print "  va_end(argp);"
+    print "  const int newline_status = std::fputc('\''\\n'\'', stream);"
+    print "  funlockfile(stream);"
+    if (fatal) {
+        print "  (void)prefix_status; (void)status; (void)newline_status;"
+        print "  QDP_abort(1);  // Abort knows how to shutdown the machine"
+    } else {
+        print "  return prefix_status < 0 || newline_status == EOF ? -1 : status;"
+    }
+    print "}"
+}
+/^#include <cstdarg>/ { print; print "#include <cstdio>"; next }
+/^#include <cstdio>/ { next }
+/^QDP_(info|error|error_exit) \(const char\* format, \.\.\.\)/ { name=$1; pending=1; print; next }
+pending && /^\{/ { body(name); pending=0; skipping=1; changed++; next }
+skipping && /^\}/ { skipping=0; next }
+skipping { next }
+{ print }
+END { if (changed != 3 || skipping || pending) exit 1 }
+' "$file" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	if ! cmp -s "$file" "$prepared"; then
+		cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	fi
+	rm -f "$prepared"
+}
+
+# Mark the covariant 4D linOp declaration as an explicit override.
+prepare_chroma_overrides() {
+	local file="$1/lib/unprec_wilstype_fermact_w.h" prepared
+	prepared="$(mktemp "${file}.XXXXXX")" || return 1
+	if ! awk '
+/^[ \t]*virtual[ \t]+UnprecLinearOperator<T,P,Q>\*[ \t]+linOp\(Handle< FermState<T,P,Q> > state\)[ \t]+const[ \t]+(override[ \t]+)?=[ \t]*0;[ \t]*$/ {
+    sub(/const[ \t]+(override[ \t]+)?=[ \t]*0;/, "const override = 0;")
+    matched++
+}
+{ print }
+END { if (matched != 1) exit 1 }
+' "$file" > "$prepared"; then
+		rm -f "$prepared"
+		return 1
+	fi
+	if ! cmp -s "$file" "$prepared"; then
+		cat "$prepared" > "$file" || { rm -f "$prepared"; return 1; }
+	fi
+	rm -f "$prepared"
+}
 
 # Add extra flags
 
@@ -522,6 +793,30 @@ if [ x${use_blas}x == xx ]; then
 	;;
 	esac
 fi
+
+# Accelerate is a system framework, not an OpenBLAS installation.
+configure_accelerate_backend() {
+	[ "$use_blas" == accelerate ] || return 0
+	if [ "$(uname -s)" != Darwin ] || [ "$use_arch" != cpu ]; then
+		echo "--blas=accelerate requires a CPU build on macOS (CUDA/HIP are not supported)" >&2
+		return 1
+	fi
+	if [ x${openblas}x != xx ]; then
+		echo "--blas=accelerate cannot also build OpenBLAS" >&2
+		return 1
+	fi
+	case " $LDFLAGS " in
+	*"-framework Accelerate"*) ;;
+	*) LDFLAGS+=" -framework Accelerate" ;;
+	esac
+	case "$CXXFLAGS" in
+	*-DSUPERBBLAS_USE_CBLAS*) ;;
+	*) CXXFLAGS+=" -DSUPERBBLAS_USE_CBLAS" ;;
+	esac
+	# Avoid reusing packages whose exported flags or headers select OpenBLAS.
+	blas_suffix="-accelerate"
+}
+configure_accelerate_backend || exit $?
 
 # Detect GMP
 
@@ -1090,6 +1385,9 @@ fi
 if [ x${mgproto}x != xx ]; then
 	mgproto_src="mgproto"
 fi
+if [ -n "$metal_clover" ]; then
+	metal_clover_src="metal_clover"
+fi
 if [ x${chroma}x != xx ]; then
 	chroma_src="chroma"
 	if [ $use_devel_datalib_reorg == yes ]; then
@@ -1237,6 +1535,7 @@ $superbblas   $superbblas_src
 $mugiq        $mugiq_src
 $quda         $quda_src
 $cpm          $cpm_src
+$metal_clover $metal_clover_src
 $chroma       $chroma_src
 $laplace_eigs $laplace_eigs_src
 $redstardl    $redstardl_src
@@ -1273,6 +1572,7 @@ qdp-jit                https://github.com/JeffersonLab/qdp-jit         devel
 qdp-jit-prev-llvm17    https://github.com/JeffersonLab/qdp-jit         7c0cdf308dba714e544d4b1f0f5dc3d69e1b46df
 qmp                    https://github.com/usqcd-software/qmp           devel
 chroma                 https://github.com/JeffersonLab/chroma          devel
+metal_clover           https://github.com/JeffersonLab/MetalClover.git main
 chroma-sp              https://github.com/JeffersonLab/chroma          eloy/mgproton
 chroma-restructure     https://github.com/JeffersonLab/chroma          restructure
 chroma-fs-sp           https://github.com/twLQCD/chroma.git            travis/mgproton-progress-blocking-fs
@@ -1792,12 +2092,14 @@ EOF
 	export LD_LIBRARY_PATH="$idir/lib:$LD_LIBRARY_PATH"
 fi
 
+cmake_blas_static=ON
 case $use_blas in
 	mkl*) blas="Intel10_64lp_seq";;
 	openblas*) blas="OpenBLAS"; [ x${openblas}x != xx ] && cmake_blas_extra=" -DLAPACK_LIBRARIES=${installdir}/${openblas_install}/lib/libopenblas.a -DBLAS_openblas_LIBRARY=${installdir}/${openblas_install}/lib/libopenblas.a";;
 	atlas*) blas="ATLAS";;
+	accelerate) blas="Apple"; cmake_blas_static=OFF ;;
 esac
-CMAKE_EXTRA_FLAGS="-DBLA_STATIC=ON -DBLA_VENDOR=$blas $cmake_blas_extra $CMAKE_EXTRA_FLAGS" 
+CMAKE_EXTRA_FLAGS="-DBLA_STATIC=$cmake_blas_static -DBLA_VENDOR=$blas $cmake_blas_extra $CMAKE_EXTRA_FLAGS"
 
 if [ x${gsl}x != xx ]; then
 	gsl_install="${gsl_src}"
@@ -1840,7 +2142,7 @@ if [ x${boost}x != xx ]; then
 fi
 
 if [ x${tensor}x != xx ]; then
-	tensor_install="tensor"
+	tensor_install="tensor${blas_suffix}"
 	sdir="${srcdir}/${tensor_src}"
 	bdir="${builddir}/${tensor_install}"
 	idir="${installdir}/${tensor_install}"
@@ -1861,6 +2163,7 @@ if [ x${tensor}x != xx ]; then
 		openblas-system) tensor_extra_opts+=" --with-backend=openblas" ;;
 		atlas-system) tensor_extra_opts+=" --with-backend=atlas" ;;
 		mkl-system) tensor_extra_opts+=" --with-backend=mkl" ;;
+		accelerate) tensor_extra_opts+=" --with-backend=veclib" ;;
 		esac
 		case "`detect_compiler`" in
 		icc) run ${sdir}/configure --prefix=${idir} --without-arpack $tensor_extra_opts CC=icc CXX=icpc ;;
@@ -2030,6 +2333,7 @@ if [ x${qmp}x != xx ]; then
 	[ $use_qdpjit == yes -o x${quda}x != xx ] && use_qmp_cmake="yes"
 	[ ${use_qmp_cmake} == yes ] && qmp_install="qmp-cmake"
 	[ $use_devel_datalib_reorg == yes ] && qmp_install+="-mpi"
+	qmp_install+="$blas_suffix"
 	sdir="${srcdir}/${qmp_src}"
 	bdir="${builddir}/${qmp_install}"
 	idir="${installdir}/${qmp_install}"
@@ -2072,6 +2376,9 @@ if [ x${qdp}x != xx ]; then
 	qdp_prec="double"
 	[ ${use_float} == yes ] && qdp_prec="single"
 	sdir="${srcdir}/${qdp_src}"
+	if [ "$use_devel_datalib_reorg" == yes -a "$do_cleaning" == nop ]; then
+		run prepare_qdp_diagnostics "$sdir"
+	fi
 	if [ $do_cleaning == nop -a $use_arch == cuda -a $use_qdpjit == yes ]; then
 		run rm -rf ${tmp}/h
 		run mkdir -p ${tmp}/h
@@ -2121,6 +2428,7 @@ if [ x${qdp}x != xx ]; then
 	for qdp_nd in 3 4 ; do
 		qdp_install="${qdp_src}-${qdp_prec}-nd${qdp_nd}"
 		[ ${use_qdp_cmake} == yes ] && qdp_install+="-cmake"
+		qdp_install+="$blas_suffix"
 		bdir="${builddir}/${qdp_install}"
 		idir="${installdir}/${qdp_install}"
 		info "Doing ${qdp} QDP nd=$qdp_nd; source=$sdir build=$bdir install=$idir"
@@ -2164,8 +2472,10 @@ if [ x${qdp}x != xx ]; then
 	done
 	qdp_install="${qdp_src}-${qdp_prec}-nd4"
 	[ ${use_qdp_cmake} == yes ] && qdp_install+="-cmake"
+	qdp_install+="$blas_suffix"
 	qdp3d_install="${qdp_src}-${qdp_prec}-nd3"
 	[ ${use_qdp_cmake} == yes ] && qdp3d_install+="-cmake"
+	qdp3d_install+="$blas_suffix"
 	if [ $use_qdpjit == yes ]; then
 		export LD_LIBRARY_PATH="${installdir}/${qdp_install}/lib:$LD_LIBRARY_PATH"
 		if [ x${do_export_env}x != xx ]; then
@@ -2411,7 +2721,7 @@ fi
 
 
 if [ x${primme}x != xx ]; then
-	primme_install="primme-${use_arch}"
+	primme_install="primme-${use_arch}${blas_suffix}"
 	sdir="${srcdir}/${primme_src}"
 	bdir="${builddir}/${primme_install}"
 	idir="${installdir}/${primme_install}"
@@ -2451,6 +2761,10 @@ if [ x${superbblas}x != xx ]; then
 	[ $use_arch == cuda ] && superbblas_install="superbblas-cuda"
 	[ $use_arch == hip ] && superbblas_install="superbblas-hip"
 	[ $use_superb_next == yes ] && superbblas_install+="-next"
+	if [ $use_devel_datalib_reorg == yes ]; then
+		[ $use_mpi == yes ] && superbblas_install+="-mpi" || superbblas_install+="-serial"
+	fi
+	superbblas_install+="$blas_suffix"
 	sdir="${srcdir}/${superbblas_src}"
 	bdir="${builddir}/${superbblas_install}"
 	idir="${installdir}/${superbblas_install}"
@@ -2460,6 +2774,10 @@ if [ x${superbblas}x != xx ]; then
 	elif [ ${superbblas} == install -o ! -d ${idir} ]; then
 		run rm -rf $bdir $idir
 		run cp -r ${srcdir}/${superbblas_src}/ $bdir
+		# BSD split lacks GNU's line-balanced chunk option. Patch only the build copy.
+		if [ "`uname -s`" == Darwin ]; then
+			run prepare_superbblas_split "$bdir"
+		fi
 		make_action="install_cpu"
 		if [ $use_arch == cuda ]; then
 			make_action="install_cuda"
@@ -2476,10 +2794,13 @@ if [ x${superbblas}x != xx ]; then
 		[ $use_blas == mkl-system ] && sb_cxx_extra+=" -DSUPERBBLAS_USE_MKL"
 		# Disable the XSIMD implementation for now, the nvidia compiler complains and it isn't used in production for now
 		#[ $use_superb_next == yes ] && sb_cxx_extra+=" -DSUPERBBLAS_USE_XSIMD -I${srcdir}/${xsimd_src}/include"
+		[ $use_mpi == yes ] && sb_cxx_extra+=" -DSUPERBBLAS_USE_MPI -DSUPERBBLAS_USE_MPIIO"
 		CXXFLAGS_sb="${CXXFLAGS//--craype-append-opt=/} $sb_cxx_extra"
 		[ $use_arch != cpu ] && CXXFLAGS_sb="${CXXFLAGS_sb//-std=c++??/} -std=c++20"
-		run $MYMAKE -C ${bdir} -j $MAKE_JN $make_action BUILDDIR=${idir} CXXFLAGS="$CXXFLAGS_sb" PYTHON="$PYTHON"
+		run $MYMAKE -C ${bdir} -j $MAKE_JN $make_action BUILDDIR=${idir} CXXFLAGS="$CXXFLAGS_sb" PYTHON="$PYTHON" SUPERBBLAS_WITH_MPI=$([ $use_mpi == yes ] && echo yes || echo no)
 	fi
+	# Consumers can include datalib/SuperbBLAS headers before local MPI macros.
+	[ $use_mpi == yes ] && CXXFLAGS+=" -DSUPERBBLAS_USE_MPI"
 	# Add flags to compile and link with HIP runtime and to link with clang openmp
 	[ $use_arch == hip ] && CXXFLAGS+=" `$HIPCONFIG -C | tr '\n' ' '` -I`$HIPCONFIG -R`/include"
 	[ $use_arch == hip ] && LIBS+=" -L`$HIPCONFIG -R`/lib -lrocsolver -lhipsparse -lhipblas -lrocblas -lamdhip64 -lomp"
@@ -2523,7 +2844,7 @@ if [ x${mgproto}x != xx ]; then
 fi
 
 if [ x${datalib}x != xx ]; then
-	datalib_install="${datalib_src}-serial"
+	datalib_install="${datalib_src}-serial${blas_suffix}"
 	sdir="${srcdir}/${datalib_src}"
 	bdir="${builddir}/${datalib_install}"
 	idir="${installdir}/${datalib_install}"
@@ -2531,17 +2852,18 @@ if [ x${datalib}x != xx ]; then
 	if [ $do_cleaning == yes ]; then
 		[ ${datalib} == clean ] && rm -rf $sdir $bdir $idir
 	elif [ ${datalib} == install -o ! -d ${idir} ]; then
-		( cd $sdir && run autoreconf -fi )
+		( cd $sdir && run git submodule update --init --recursive && run autoreconf -fi )
 		run rm -rf $bdir $idir
 		run mkdir -p $bdir
 		(
 			cd $bdir
+			use_serial_compilers || exit $?
 			datalib_extra=""
 			[ $use_libxml2 == libxml2 ] && datalib_extra="--with-libxml2=${installdir}/${libxml2_install}"
 			[ x${use_openmp}x != xnopx ] && datalib_extra+=" --enable-openmp"
-			run ${sdir}/configure --prefix=${idir} $datalib_extra
+			OPENMP_LIBS="${OPENMP_LIBS:-$LIBS}" run ${sdir}/configure --prefix=${idir} $datalib_extra
 			run ${MYMAKE} install -j $MAKE_JN
-		)
+		) || exit $?
 	fi
 fi
 
@@ -2578,6 +2900,30 @@ if [ x${redstardl}x != xx ]; then
 	fi
 fi
 
+if [ -n "$metal_clover" ]; then
+	metal_clover_install="metal_clover"
+	sdir="${srcdir}/${metal_clover_src}"
+	bdir="${builddir}/${metal_clover_install}"
+	idir="${installdir}/${metal_clover_install}"
+	info "Doing ${metal_clover} MetalClover; source=$sdir build=$bdir install=$idir"
+	if [ $do_cleaning == yes ]; then
+		[ "$metal_clover" == clean ] && run rm -rf "$sdir" "$bdir" "$idir"
+	elif [ "$metal_clover" == install -o ! -d "$idir" ]; then
+		(
+			run rm -rf "$bdir" "$idir"
+			run mkdir -p "$bdir"
+			run cp -R "$sdir/metal-bsr-prototype/." "$bdir/"
+			run prepare_metal_shaders "$bdir"
+			cd "$bdir" || exit 1
+			# The Objective-C++ backend uses Apple Clang/libc++, not MPI wrappers.
+			unset CC CXX FC CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LIBS
+			run "${MYMAKE}" library -j "$MAKE_JN" 'CXX=xcrun clang++'
+			run "${MYMAKE}" install "PREFIX=$idir" 'CXX=xcrun clang++'
+		) || exit $?
+	fi
+	metal_home="$idir"
+fi
+
 if [ x${chroma}x != xx ]; then
 	if [ $use_mg == nop ]; then
 		chroma_install="${chroma_src}-${qdp_install}"
@@ -2589,10 +2935,16 @@ if [ x${chroma}x != xx ]; then
 	[ x${datalib}x != xx ] && chroma_install+="-${datalib_install}"
 	[ x${redstardl}x != xx ] && chroma_install+="-${redstardl_install}"
 	[ x${redstardl}x == xx -a x${superbblas}x != xx ] && chroma_install+="-${superbblas_install}"
+	# Isolate Metal builds, including installations using different Metal prefixes.
+	[ -n "$metal_home" ] && chroma_install+="-metal-$(printf '%s' "$metal_home" | cksum | awk '{print $1}')"
 	sdir="${srcdir}/${chroma_src}"
 	bdir="${builddir}/${chroma_install}"
 	idir="${installdir}/${chroma_install}"
 	info "Doing ${chroma} chroma; source=$sdir build=$bdir install=$idir"
+	if [ $use_devel_datalib_reorg == yes -a $do_cleaning == nop ]; then
+		run guard_chroma_mpi_defines "$sdir"
+		run prepare_chroma_overrides "$sdir"
+	fi
 	if [ $do_cleaning == yes ]; then
 		[ ${chroma} == clean ] && rm -rf $sdir $bdir $idir
 	elif [ ${chroma} == install -o ! -d ${idir} ]; then
@@ -2619,13 +2971,15 @@ if [ x${chroma}x != xx ]; then
 			[ x${superbblas}x != xx ] && chroma_extra+=" --with-superbblas=${installdir}/${superbblas_install}"
 			[ x${datalib}x != xx ] && chroma_extra+=" --with-datalib=${installdir}/${datalib_install}"
 			[ x${redstardl}x != xx ] && chroma_extra+=" --with-redstar-datalib=${installdir}/${redstardl_install}"
+			chroma_metal_args=()
+			[ -n "$metal_home" ] && chroma_metal_args+=("--with-metal=$metal_home")
 			run ${sdir}/configure \
 				--prefix=${idir} \
 				--with-qdp=${installdir}/${qdp_install} \
 				--with-qmp=${installdir}/${qmp_install} \
 			        --enable-static-packed-gauge \
 			        --enable-fused-clover-deriv-loops \
-				$chroma_extra
+				$chroma_extra "${chroma_metal_args[@]}"
 		else
 			chroma_extra=""
 			[ $use_arch != cpu -a $use_mg == yes ] && chroma_extra="\
@@ -2670,6 +3024,7 @@ if [ x${adat}x != xx ]; then
 	if [ $use_devel_datalib_reorg == yes ]; then
 		[ $use_mpi == yes ] && adat_install+="-mpi" || adat_install+="-serial"
 	fi
+	adat_install+="$blas_suffix"
 	sdir="${srcdir}/${adat_src}"
 	bdir="${builddir}/${adat_install}"
 	idir="${installdir}/${adat_install}"
@@ -2682,6 +3037,7 @@ if [ x${adat}x != xx ]; then
 		run mkdir -p $bdir
 		(
 		cd $bdir
+		[ $use_mpi == yes ] || use_serial_compilers || exit $?
 		adat_extra=""
 		[ $use_devel_datalib_reorg == yes ] && adat_extra+=" --with-datalib=${installdir}/${datalib_install}"
 		[ $use_superb == yes ] && adat_extra+=" --with-superbblas=${installdir}/${superbblas_install}"
@@ -2694,7 +3050,7 @@ if [ x${adat}x != xx ]; then
 fi
 
 if [ x${hadron}x != xx ]; then
-	hadron_install="${hadron_src}-${use_arch}"
+	hadron_install="${hadron_src}-${use_arch}${blas_suffix}"
 	sdir="${srcdir}/${hadron_src}"
 	bdir="${builddir}/${hadron_install}"
 	idir="${installdir}/${hadron_install}"
@@ -2711,6 +3067,7 @@ if [ x${hadron}x != xx ]; then
 		cpu)
 			[ $use_blas == mkl-system ] && hadron_extra+=" --enable-mkl"
 			[ $use_blas == openblas -o $use_blas == openblas-system ] && hadron_extra+=" --enable-openblas"
+			[ $use_blas == accelerate ] && hadron_extra+=" --enable-macos-blas"
 			;;
 		cuda)
 			hadron_extra+=" --enable-cuda --with-cudasm=${SM#sm_} --with-cuda=${CUDADIR}"
@@ -2725,7 +3082,7 @@ if [ x${hadron}x != xx ]; then
 			[ $use_opt == opt ] && hadron_extra+=" HIPCCFLAGS=-O3"
 			;;
 		esac
-		sed -i.bak 's/hadron_cxxld="@CXXLD@"/hadron_cxxld="@CXX@"/' ${sdir}/hadron-config.in
+		run fix_hadron_cxxld "${sdir}/hadron-config.in"
 		[ x${use_openmp}x != xnopx ] && CXXFLAGS+=" -DHAVE_OPENMP"
 		[ x${use_openmp}x != xnopx ] && CFLAGS+=" -DHAVE_OPENMP"
 		[ x${use_openmp}x != xnopx ] && hadron_extra+=" --enable-openmp"
