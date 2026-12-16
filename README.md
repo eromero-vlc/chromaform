@@ -195,18 +195,12 @@ source /dist/intel/parallel_studio_2019/parallel_studio_xe_2019/psxevars.csh int
 ./chromaform --knl redstar CC=icc CXX=icpc FC=ifort
 
 # Frontier (MI250)
-module load cpe/24.11
-module load cce/18.0.1
 module load PrgEnv-amd
 module load openblas
 module load amd
-module load rocm
 module load craype-accel-amd-gfx90a # loads GTL
 module load cmake
 ./chromaform --hip --mg --superb chroma MAKE_JN=30 AMDGPU_TARGETS='gfx90a' CC=`which cc` CXX=`which CC` FC=ftn --env=env_extra.sh
-# NOTE: unload the following module to avoid compiling issues, see:
-#       https://docs.olcf.ornl.gov/systems/frontier_user_guide.html#olcfdev-1806-cce-17-0-0-and-rocm-5-7-1-c-20-complex-and-openmp-offload-breakage
-module unload craype-accel-amd-gfx90a
 ./chromaform redstar --superb --hip MAKE_JN=30 AMDGPU_TARGETS='gfx90a' CC=`which cc` CXX=`which CC` --env=env_extra0.sh
 
 # Default environment at NERSC (executables work for haswell & KNL)

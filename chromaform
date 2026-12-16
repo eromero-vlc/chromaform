@@ -658,8 +658,8 @@ if [ x${use_llvm}x == xx ]; then
     else
 	llvm_ver="$( `hipconfig -R`/llvm/bin/llvm-config --version )"
         case $llvm_ver in
-	14*|15*|16*|22*|23*) use_llvm="llvm-system" ;;
-        *)                   use_llvm="llvm";;
+	14*|15*|16*|20*|22*|23*) use_llvm="llvm-system" ;;
+        *)                       use_llvm="llvm";;
         esac
     fi
 fi
