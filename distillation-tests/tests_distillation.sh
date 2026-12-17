@@ -1368,7 +1368,7 @@ a_a1xD0_J0__J1_T1          0 0 0
 a_a0xD0_J0__J0_A1          0 0 0
 pion_pionxD0_J0__J0_H0D4A2 0 0 1" | while read op mom; do
         for twoI_z in 0 2 -2; do
-            false && echo "
+            echo "
        <!-- meson -->
        <elem>
          <NPoint>
@@ -1430,7 +1430,7 @@ pion_pionxD0_J0__J0_H0D4A2 0 0 1" | while read op mom; do
            </elem>
          </NPoint>
        </elem>"
-            false && [ "$phasing_src" != "$phasing_snk" ] && echo "
+            [ "$phasing_src" != "$phasing_snk" ] && echo "
        <!-- meson -->
        <elem>
          <NPoint>
@@ -1822,7 +1822,7 @@ npoint_3pt() {
          </elem>
 "
 
-    false && [ $meson_new_format == yes -o "$phasing_snk" == "$phasing_src" ] && echo "
+    [ $meson_new_format == yes -o "$phasing_snk" == "$phasing_src" ] && echo "
       <elem>
         <NPoint>
           <elem>
@@ -1946,7 +1946,7 @@ if [ $do_redstar == yes ]; then
             [ $task == new ] && gprops="$(ls gprop-${phasing}.sdb*)"
             baryons="baryon-${phasing}0.sdb"
             [ $task == new ] && baryons="$(ls baryon-${phasing}.sdb*)"
-            mesons="meson-${phasing}0.sdb"
+            mesons="meson-${phasing}0.sdb@phase=0_0_0"
             [ $task == new -a $meson_new_format == yes -a $phasing != mix ] && mesons="$(ls meson-${phasing}-new-a.sdb*)"
             [ $task == new -a $meson_new_format == yes -a $phasing == mix ] && mesons="$(ls meson-mix-new-*.sdb* meson-nop-new-a.sdb* meson-yes-new-a.sdb*)"
             disco="disco"
@@ -2010,7 +2010,7 @@ $(
       <use_FSq>false</use_FSq>
       <fake_data_modeP>false</fake_data_modeP>
       <use_genprop4>true</use_genprop4>
-      <genprop_return_zero_value_for_t_slice_outside_source_sink_range>true</genprop_return_zero_value_for_t_slice_outside_source_sink_range>
+      <genprop_return_zero_value_for_t_slice_outside_source_sink_range>false</genprop_return_zero_value_for_t_slice_outside_source_sink_range>
       <ensemble>${confsname}</ensemble>
       <FlavorToMass>
         <elem>
@@ -2069,11 +2069,9 @@ $(
       <smeared_meson_dbs>
     $(for i in ${mesons}; do
                     if [ $task == old -o $try_local != true ]; then
-                        #echo "<elem>${i}</elem>";
-                        echo -n
+                        echo "<elem>${i}</elem>";
                     else
-                        #echo "<elem>$PWD/${i}</elem>";
-                        echo -n
+                        echo "<elem>$PWD/${i}</elem>";
                     fi
                 done)
       </smeared_meson_dbs>
@@ -2167,11 +2165,9 @@ $(
       <mesons>
     $(for i in ${mesons}; do
                             if [ $task == old -o $try_local != true ]; then
-                                #echo "<elem>${i}</elem>";
-                                echo -n
+                                echo "<elem>${i}</elem>";
                             else
-                                #echo "<elem>$PWD/${i}</elem>";
-                                echo -n
+                                echo "<elem>$PWD/${i}</elem>";
                             fi
                         done)
       </mesons>

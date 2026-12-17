@@ -25,7 +25,7 @@ Install the following software:
 ```bash
 ./chromaform laplace_eigs
 ./chromaform --float harom chroma
-./chromaform --superb redstar
+./chromaform --superb --mpi=no redstar
 
 ./chromaform --superb redstardl chroma        # for cpu
 ./chromaform --superb redstardl chroma --hip  # for hip/rocm
