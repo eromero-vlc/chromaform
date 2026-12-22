@@ -662,7 +662,7 @@ EOF
                     [ ! -f meson-${phasing}0.sdb ] && run "Computing mesons with harom with no phasing" $harom -i meson-${phasing}0.xml
                     [ $phasing != yes ] && run "Comparing mesons created by chroma and harom" $dbutil meson-${phasing}0.sdb compare meson-${phasing}-${format}-a.sdb -tol 1e-3 3e-6
                     [ $phasing == yes ] && run "Comparing mesons created by chroma and harom" $dbutil meson-${phasing}0.sdb@phase=${phase// /_} compare meson-${phasing}-${format}-a.sdb -tol 1e-3 3e-6
-                elif [ $phasing == yes ]; then
+                elif [ $phasing != mix ]; then
                     cp meson-${phasing}-old-a.sdb meson-${phasing}0.sdb
                 fi
             done #part
