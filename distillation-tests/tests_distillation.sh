@@ -566,12 +566,12 @@ if [ $do_mesons == yes ]; then
         </mom_list>
         <num_vecs>$num_vecs</num_vecs>
     $(
-                if [ $phasing == yes ]; then
-                    echo "<phase>$phase</phase>"
-                elif [ $phasing == mix ]; then
-                    [ $part == a ] && echo "<quarkPhase>$phase</quarkPhase><aQuarkPhase>0 0 0</aQuarkPhase>"
-                    [ $part == b ] && echo "<quarkPhase>0 0 0</quarkPhase><aQuarkPhase>$neg_phase</aQuarkPhase>"
-                fi
+                    if [ $phasing == yes ]; then
+                        echo "<phase>$phase</phase>"
+                    elif [ $phasing == mix ]; then
+                        [ $part == a ] && echo "<quarkPhase>$phase</quarkPhase><aQuarkPhase>0 0 0</aQuarkPhase>"
+                        [ $part == b ] && echo "<quarkPhase>0 0 0</quarkPhase><aQuarkPhase>$neg_phase</aQuarkPhase>"
+                    fi
                 )
         <displacement_length>1</displacement_length>
         <decay_dir>3</decay_dir>
@@ -2069,9 +2069,9 @@ $(
       <smeared_meson_dbs>
     $(for i in ${mesons}; do
                     if [ $task == old -o $try_local != true ]; then
-                        echo "<elem>${i}</elem>";
+                        echo "<elem>${i}</elem>"
                     else
-                        echo "<elem>$PWD/${i}</elem>";
+                        echo "<elem>$PWD/${i}</elem>"
                     fi
                 done)
       </smeared_meson_dbs>
@@ -2165,9 +2165,9 @@ $(
       <mesons>
     $(for i in ${mesons}; do
                             if [ $task == old -o $try_local != true ]; then
-                                echo "<elem>${i}</elem>";
+                                echo "<elem>${i}</elem>"
                             else
-                                echo "<elem>$PWD/${i}</elem>";
+                                echo "<elem>$PWD/${i}</elem>"
                             fi
                         done)
       </mesons>
