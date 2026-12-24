@@ -1620,6 +1620,89 @@ pion_pionxD0_J0__J0_H0D4A2 0 0 1" | while read op mom; do
              </elem>
            </NPoint>
          </elem>"
+    echo "
+         <elem>
+           <NPoint>
+             <annotation>Sink</annotation>
+             <elem>
+               <t_slice>-2</t_slice>
+               <Irrep>
+                 <smearedP>true</smearedP>
+                 <creation_op>false</creation_op>
+                 <flavor>
+                   <twoI>1</twoI>
+                   <threeY>3</threeY>
+                   <twoI_z>1</twoI_z>
+                 </flavor>
+                 <irmom>
+                   <mom>0 0 0</mom>
+                   <row>1</row>
+                 </irmom>
+                 <Op>
+                   <Operators>
+                     <elem>
+                       <name><alt>NucleonMG1g1MxD0J0S_J1o2_G1g1</alt></name>
+                       $(mom_class 0 0 0)
+                       <phasings>
+                         <elem>$phasing_snk</elem>
+                       </phasings>
+                     </elem>
+                   </Operators>
+                   <CGs>
+                   </CGs>
+                 </Op>
+               </Irrep>
+             </elem>
+
+             <annotation>Source</annotation>
+             <elem>
+               <t_slice>0</t_slice>
+               <Irrep>
+                 <smearedP>true</smearedP>
+                 <creation_op>true</creation_op>
+                 <flavor>
+                   <twoI>1</twoI>
+                   <threeY>3</threeY>
+                   <twoI_z>1</twoI_z>
+                 </flavor>
+                  <irmom>
+                   <row>1</row>
+                   <mom>0 0 0</mom>
+                 </irmom>
+                 <Op>
+                   <Operators>
+                     <elem>
+                       <name>NucleonMG1g1MxD0J0S_J1o2_H1o2D4E1</name>
+                       $(mom_class 0 0 -1)
+                       <phasings>
+                         <elem>$phasing_src</elem>
+                       </phasings>
+                     </elem>
+                     <elem>
+                       <name>pion_pionxD0_J0__J0_H0D4A2</name>
+                       $(mom_class 0 0 1)
+                       <phasings>
+                         <elem>$phasing_src</elem>
+                       </phasings>
+                     </elem>
+                   </Operators>
+                   <CGs>
+                     <elem>
+                       <left>1</left>
+                       <right>2</right>
+                       <target>
+                         <slot>12</slot>
+                         <F>2,1</F>
+                         <irrep>G1g,1</irrep>
+                         $(mom_class 0 0 0)
+                       </target>
+                     </elem>
+                   </CGs>
+                 </Op>
+               </Irrep>
+             </elem>
+           </NPoint>
+         </elem>"
 }
 
 npoint_3pt() {
@@ -1885,6 +1968,118 @@ npoint_3pt() {
         </NPoint>
       </elem>
 "
+    [ "$phasing_src" == "$phasing_snk" ] && echo "
+        <elem>
+           <NPoint>
+             <annotation>Sink</annotation>
+             <elem>
+               <t_slice>${tsep}</t_slice>
+               <Irrep>
+                 <creation_op>false</creation_op>
+                 <smearedP>true</smearedP>
+                 <flavor>
+                   <twoI>1</twoI>
+                   <threeY>3</threeY>
+                   <twoI_z>1</twoI_z>
+                 </flavor>
+                 <irmom>
+                   <row>1</row>
+                   <mom>0 0 1</mom>
+                 </irmom>
+                 <Op>
+                   <Operators>
+                     <elem>
+                       <name>NucleonMG1g1MxD0J0S_J1o2_H1o2D4E1</name>
+                       $(mom_class 1 0 0)
+                       <phasings>
+                         <elem>${phasing_snk}</elem>
+                       </phasings>
+                     </elem>
+                   </Operators>
+                   <CGs>
+                   </CGs>
+                 </Op>
+               </Irrep>
+             </elem>
+
+             <annotation>Insertion</annotation>
+             <elem>
+               <t_slice>-3</t_slice>
+               <Irrep>
+                 <creation_op>true</creation_op>
+                 <smearedP>${smear}</smearedP>
+                 <flavor>
+                   <twoI>${disp_twoI}</twoI>
+                   <threeY>0</threeY>
+                   <twoI_z>0</twoI_z>
+                 </flavor>
+                 <irmom>
+                   <row>1</row>
+                   <mom>0 0 0</mom>
+                 </irmom>
+                 <Op>
+                   <Operators>
+                     <elem>
+                       <name>$ins_op</name>
+                       $(mom_class 0 0 0)
+                       <disp_list>$disp</disp_list>
+                     </elem>
+                   </Operators>
+                   <CGs>
+                   </CGs>
+                 </Op>
+               </Irrep>
+             </elem>
+
+             <annotation>Source</annotation>
+             <elem>
+               <t_slice>0</t_slice>
+               <Irrep>
+                 <creation_op>true</creation_op>
+                 <smearedP>true</smearedP>
+                 <flavor>
+                   <twoI>1</twoI>
+                   <threeY>3</threeY>
+                   <twoI_z>1</twoI_z>
+                 </flavor>
+                 <irmom>
+                   <row>1</row>
+                   <mom>0 0 1</mom>
+                 </irmom>
+                 <Op>
+                   <Operators>
+                     <elem>
+                       <name>NucleonMG1g1MxD0J0S_J1o2_G1g1</name>
+                       $(mom_class 0 0 0)
+                       <phasings>
+                         <elem>$phasing_src</elem>
+                       </phasings>
+                     </elem>
+                     <elem>
+                       <name>pion_pionxD0_J0__J0_H0D4A2</name>
+                       $(mom_class 0 0 1)
+                       <phasings>
+                         <elem>${phasing_src}</elem>
+                       </phasings>
+                     </elem>
+                   </Operators>
+                   <CGs>
+                     <elem>
+                       <left>1</left>
+                       <right>2</right>
+                       <target>
+                         <slot>12</slot>
+                         <F>2,1</F>
+                         <irrep>D4E1,1</irrep>
+                         $(mom_class 0 0 1)
+                       </target>
+                     </elem>
+                   </CGs>
+                 </Op>
+               </Irrep>
+             </elem>
+           </NPoint>
+         </elem>"
 }
 
 npoints_trad() {
